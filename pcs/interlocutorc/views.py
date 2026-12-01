@@ -27,6 +27,7 @@ from rest_framework import status
 from interlocutorc.serializers import PostSerializer,FacturasSerializer,RespuestaOrdenSerializer,RespuestaFacturaSerializer,MyDataSerializer,RespuestaOrdenesSerializer
 import re
 from itertools import groupby
+from urllib.parse import quote
 from django.contrib.auth.views import LoginView
 import sys
 from rest_framework.permissions import IsAuthenticated
@@ -428,22 +429,63 @@ class ValidarCliente(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
+    PREFIJO_APROBADOR = "LIDER APROBADOR FACTURAS"
+
+    def _respuesta_cliente(self, cliente, incluir_aprobadores):
+        data = {
+            "nombre": cliente.nombre,
+            "codigo": cliente.codigo,
+            "nit": cliente.nit,
+            "tipo": cliente.tipo,
+        }
+        if incluir_aprobadores:
+            try:
+                data["lideres_aprobadores"] = self._consultar_aprobadores(cliente.codigo)
+            except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+                return Response({
+                    "success": False,
+                    "error_code": "ERROR_CONSULTA_LIDERES_APROBADORES",
+                    "message": "No fue posible consultar las personas de contacto en SAP.",
+                }, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"success": True, "data": data})
+
+    def _consultar_aprobadores(self, codigo):
+        if not isinstance(codigo, str) or not codigo.strip():
+            raise ValueError("Código de socio no informado")
+        # Escapar el literal OData antes de codificarlo para la URL.
+        literal = quote(codigo.strip().replace("'", "''"), safe="")
+        url = IP_SAP + "BusinessPartners('{}')?$select=ContactEmployees".format(literal)
+        response = sap.sap_request(url)
+        response.raise_for_status()
+        contactos = response.json()["ContactEmployees"]
+        if not isinstance(contactos, list):
+            raise ValueError("Lista de personas de contacto inválida")
+
+        aprobadores = []
+        for contacto in contactos:
+            if not isinstance(contacto, dict):
+                raise ValueError("Persona de contacto inválida")
+            identificador = (contacto.get("Name") or "").strip()
+            prefijo = self.PREFIJO_APROBADOR
+            if identificador.upper() != prefijo and not identificador.upper().startswith((
+                prefijo + " ", prefijo + "-", prefijo + "_",
+            )):
+                continue
+            if contacto.get("Active") in (False, "tNO"):
+                continue
+            correo = (contacto.get("E_Mail") or "").strip()
+            aprobadores.append({"id_contacto": identificador, "correo": correo or None})
+        return aprobadores
+
     def get(self, request):
         nombre = request.query_params.get('nombre', None)
         nit = request.query_params.get('nit', None)
+        incluir_aprobadores = request.query_params.get('incluir_lideres_aprobadores') == '1'
 
         try:
             cliente = Empresas.objects.filter(nit=nit, nombre=nombre).first()
             if cliente:
-                return Response({
-                    "success": True,
-                    "data": {
-                        "nombre": cliente.nombre,
-                        "codigo": cliente.codigo,
-                        "nit": cliente.nit,
-                        "tipo": cliente.tipo,
-                    }
-                })
+                return self._respuesta_cliente(cliente, incluir_aprobadores)
 
             else:
 
@@ -488,15 +530,7 @@ class ValidarCliente(APIView):
                     codigo=id,
                 )
                 empresasr.save()
-                return Response({
-                    "success": True,
-                    "data": {
-                        "nombre": empresasr.nombre,
-                        "codigo": empresasr.codigo,
-                        "nit": empresasr.nit,
-                        "tipo": empresasr.tipo,
-                    }
-                })
+                return self._respuesta_cliente(empresasr, incluir_aprobadores)
 
         except Exception as e:
             return Response(
