@@ -27,7 +27,12 @@ from rest_framework import status
 from interlocutorc.serializers import PostSerializer,FacturasSerializer,RespuestaOrdenSerializer,RespuestaFacturaSerializer,MyDataSerializer,RespuestaOrdenesSerializer
 import re
 from itertools import groupby
-from urllib.parse import quote
+try:
+    from urllib.parse import quote
+    STRING_TYPES = (str,)
+except ImportError:
+    from urllib import quote
+    STRING_TYPES = (basestring,)
 from django.contrib.auth.views import LoginView
 import sys
 from rest_framework.permissions import IsAuthenticated
@@ -450,10 +455,10 @@ class ValidarCliente(APIView):
         return Response({"success": True, "data": data})
 
     def _consultar_aprobadores(self, codigo):
-        if not isinstance(codigo, str) or not codigo.strip():
+        if not isinstance(codigo, STRING_TYPES) or not codigo.strip():
             raise ValueError("Código de socio no informado")
         # Escapar el literal OData antes de codificarlo para la URL.
-        literal = quote(codigo.strip().replace("'", "''"), safe="")
+        literal = quote(codigo.strip().replace("'", "''").encode("utf-8"), safe="")
         url = IP_SAP + "BusinessPartners('{}')?$select=ContactEmployees".format(literal)
         response = sap.sap_request(url)
         response.raise_for_status()
