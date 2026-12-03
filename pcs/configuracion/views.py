@@ -20363,6 +20363,7 @@ def informacion_consulta_general_productos(request):
             info_dict = {
                 'cliente': info.num_detalle.num_pedido.empresa.nombre,
                 'num_pedido': str(info.num_detalle.num_pedido.num_pedido),
+                'num_pedido_cliente': str(info.num_detalle.num_pedido.numero_pedido_cliente),
                 'estado': str(info.num_detalle.num_pedido.estado),
                 'u_plu': str(info.num_detalle.u_plu),
                 'codigo_artesano': info.empresa.codigo,
@@ -20483,6 +20484,7 @@ def excel_consulta_general_productos(request):
             'Descripción Artículo',
             'Número Asignación',
             'Pedido',
+            'Pedido Cliente',
             'Fecha Pedido',
             'Cantidad Pedidas',
             'Cantidad Pendientes Rec',
@@ -20508,10 +20510,11 @@ def excel_consulta_general_productos(request):
                 codigo_articulo = str(d.num_detalle.referencia)
                 u_plu = str(d.num_detalle.u_plu)
                 descripcion_articulo = d.num_detalle.nombre
-                numero_pedido = str(d.pk),
-                num_pedido = str(d.num_detalle.num_pedido.num_pedido),
-                estado = str(d.num_detalle.num_pedido.estado),
-                fecha_pedido = d.fecha.strftime('%Y-%m-%d') if d.fecha else '',
+                numero_asignacion = str(d.pk)
+                num_pedido = str(d.num_detalle.num_pedido.num_pedido)
+                num_pedido_cliente = str(d.num_detalle.num_pedido.numero_pedido_cliente)
+                estado = str(d.num_detalle.num_pedido.estado)
+                fecha_pedido = d.fecha.strftime('%Y-%m-%d') if d.fecha else ''
                 numero_u_pedidas = int(d.cantidad)
                 numero_u_pendientes_rec = int(d.cantidad - d.cantidadrecibo)
                 numero_u_recibidas = int(d.cantidadrecibo)
@@ -20524,8 +20527,9 @@ def excel_consulta_general_productos(request):
                     codigo_articulo,
                     u_plu,
                     descripcion_articulo,
-                    numero_pedido,
+                    numero_asignacion,
                     num_pedido,
+                    num_pedido_cliente,
                     fecha_pedido,
                     numero_u_pedidas,
                     numero_u_pendientes_rec,

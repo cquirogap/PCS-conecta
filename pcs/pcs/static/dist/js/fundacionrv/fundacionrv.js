@@ -3187,6 +3187,7 @@ $(function () {
                     lineas += "<tr>" +
                         "<td>" + casos[i].cliente + "</td>" +
                         "<td>" + casos[i].num_pedido + "</td>" +
+                        "<td>" + casos[i].num_pedido_cliente + "</td>" +
                         "<td>" + casos[i].estado + "</td>" +
                         "<td>" + casos[i].u_plu + "</td>" +
                         "<td>" + casos[i].codigo_artesano + "</td>" +
