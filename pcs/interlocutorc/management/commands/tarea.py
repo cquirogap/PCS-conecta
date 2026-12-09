@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from datetime import datetime
 import pytz
@@ -31,7 +32,7 @@ class Command(BaseCommand):
 
             # Login SAP
             url_login = "https://192.168.1.2:50000/b1s/v1/Login"
-            payload = "{\"CompanyDB\":\"PCS\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
+            payload = "{\"CompanyDB\":\"" + settings.SAP_COMPANY_DB + "\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
             response = requests.post(url_login, data=payload, verify=False)
             respuesta = ast.literal_eval(response.text)
             session_id = respuesta.get('SessionId', None)

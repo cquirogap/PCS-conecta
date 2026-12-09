@@ -95,7 +95,7 @@ def link_callback(uri, rel):
 # Configuración SAP
 SAP_URL = IP_SAP
 SAP_CRED = {
-    "CompanyDB": "PCS",
+    "CompanyDB": settings.SAP_COMPANY_DB,
     "UserName": "manager1",
     "Password": "HYC909"
 }

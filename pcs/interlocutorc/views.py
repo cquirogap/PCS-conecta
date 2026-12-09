@@ -1132,7 +1132,7 @@ def pruebasap(request):
     # URL para autenticarse y obtener el SessionId
     url = IP_SAP + "Login"
 
-    payload = "{\"CompanyDB\":\"PCS19012024\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
+    payload = "{\"CompanyDB\":\"" + settings.SAP_COMPANY_DB + "\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
 
     response = requests.request("POST", url, data=payload, verify=False)
 
@@ -1266,7 +1266,7 @@ def pruebasap(request):
 def prubasap2(request):
     url = IP_SAP + "Login"
 
-    payload = "{\"CompanyDB\":\"PRUEBALOC04042025\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
+    payload = "{\"CompanyDB\":\"" + settings.SAP_COMPANY_DB + "\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
 
     response = requests.request("POST", url, data=payload, verify=False)
 
@@ -1616,7 +1616,7 @@ def tokenisacion1(request):
 def tokenisacion(request):
     url = IP_SAP + "Login"
 
-    payload = "{\"CompanyDB\":\"PRUEBAS\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
+    payload = "{\"CompanyDB\":\"" + settings.SAP_COMPANY_DB + "\",\"UserName\":\"manager1\",\"Password\":\"HYC909\"}"
 
     response = requests.request("POST", url, data=payload, verify=False)
     respuesta = ast.literal_eval(response.text)
