@@ -9,6 +9,8 @@ from django.http import HttpResponseRedirect, HttpResponse
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.core.mail import EmailMessage,EmailMultiAlternatives
 from django.http import JsonResponse
+from django.core.exceptions import ValidationError
+from django.forms import EmailField
 from interlocutorc.forms import *
 from interlocutorc.models import *
 from configuracion.models import *
@@ -18,6 +20,7 @@ from django.conf import settings
 from datetime import date, datetime, timedelta
 from datetime import datetime, time
 from collections import defaultdict
+from django.db import transaction
 from django.db.models import Q,Count,Sum,F
 import pandas as pd
 import os
@@ -25,8 +28,9 @@ import sys
 import xlrd
 import requests
 import ast
-import random
-import string
+import logging
+from smtplib import SMTPException
+from socket import error as SocketError
 import json
 import holidays_co
 import base64
@@ -42,9 +46,13 @@ from django.shortcuts import redirect
 from PIL import Image
 from django.core.files.base import ContentFile
 from django.views.decorators.clickjacking import xframe_options_exempt
+from django.views.decorators.http import require_http_methods
+from django.utils.crypto import get_random_string
 from xhtml2pdf import pisa
 from django.contrib.staticfiles import finders
 from django.shortcuts import get_object_or_404
+from django.db.models import F
+from django.test import RequestFactory
 
 try:
     from cStringIO import StringIO as BytesIO  # más rápido si disponible
@@ -485,8 +493,6 @@ def config_justificacion_registrar(request):
                              'Se ha registrado la justificacion ' + (descripcion).encode('utf-8').strip() + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/justificacion/')
-
-
 def config_justificacion_editar(request,id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -524,8 +530,6 @@ def config_justificacion_editar(request,id):
                                  'utf-8').strip() + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/justificacion/')
-
-
 def config_justificacion_borrar(request, id):
     if request.method == 'GET':
 
@@ -563,7 +567,6 @@ def config_continentes(request):
                                                            })
     else:
         pass
-
 def config_continentes_registrar(request):
     # Render  administracion.html
     if request.method == 'GET':
@@ -613,7 +616,6 @@ def config_continentes_registrar(request):
                              'Se ha registrado el Continente ' + (descripcion).encode('utf-8').strip() + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/continentes/')
-
 def config_continentes_editar(request,id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -653,7 +655,6 @@ def config_continentes_editar(request,id):
                                  'utf-8').strip() + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/continentes/')
-
 def config_continentes_borrar(request, id):
 
         if request.method == 'GET':
@@ -681,8 +682,6 @@ def config_continentes_borrar(request, id):
 
                 return HttpResponseRedirect('/configuracion/continentes/')
 
-
-
 # Paises
 def config_paises(request):
     # Render  administracion.html
@@ -706,7 +705,6 @@ def config_paises(request):
                                                       })
     else:
         pass
-
 def config_paises_registrar(request):
     # Render  administracion.html
     if request.method == 'GET':
@@ -752,7 +750,6 @@ def config_paises_registrar(request):
                              'Se ha registrado el Pais ' + (descripcion).encode('utf-8').strip() + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/paises/')
-
 def config_paises_editar(request,id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -795,7 +792,6 @@ def config_paises_editar(request,id):
                                  'utf-8').strip() + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/paises/')
-
 def config_paises_borrar(request, id):
 
         if request.method == 'GET':
@@ -1169,7 +1165,7 @@ def config_municipios_borrar(request, id):
         municipio = Municipios.objects.get(pk=id)
         usuario_actual = request.user
 
-        
+
 
         municipio.delete()
         messages.add_message(request, messages.WARNING,
@@ -2358,6 +2354,10 @@ def config_ordenes_aviso_despacho_detalle_edi(request):
         response1 = ast.literal_eval(response1)
         response1 = response1['value']
         dato_cambiante_cantidad_cajas="esteesundatocambiantedecajas"
+        GLNCliente = ''
+        NumeroOrden = ''
+        NumeroFactura = ''
+        edi_data = ''
         for datos in response1:
             fecha_minima = datos['DocDate']
             fechas_maxima = datos['DocDueDate']
@@ -2395,7 +2395,9 @@ def config_ordenes_aviso_despacho_detalle_edi(request):
         edi_finales="\nUNT+"+str(edi_count)+"+1\nUNZ+1+PCS"+str(consuc_edi)
         edi_data = edi_data + edi_finales
 
-        name_file=str(GLNCliente)+'_'+str(NumeroOrden)+'_'+str(NumeroFactura)
+
+        name_file=str(GLNCliente)+'_'+str(NumeroOrden)+'_'+str(NumeroFactura) + ' prueba'
+
         # Crear la respuesta HTTP con el contenido del archivo EDI
         response = HttpResponse(edi_data, content_type='application/edi')
         response['Content-Disposition'] = 'attachment; filename="'+name_file+'".edi'
@@ -2443,7 +2445,6 @@ def config_ordenes_otroscanales_pcs_detalle_cliente(request, id):
 def config_ordenes_otroscanales_pcs_eliminar_cliente(request, id):
 
     if request.method == 'GET':
-
         identificacion_asignacion = request.GET.get('asignacion')
         asignacion_editar = PedidosOtrosCanales.objects.get(num_pedido=id)
         i=asignacion_editar.estado
@@ -3480,7 +3481,7 @@ def config_crediya_consulta_generales(request):
             messages.add_message(request, messages.ERROR,
                                  'Se ha rechazado el credito  ' + numeropedido + ' satisfactoriamente.')
 
-        
+
         return HttpResponseRedirect('/configuracion/servicio_crediya_consulta/')
 
 def config_credilisto_consulta_generales(request):
@@ -3797,9 +3798,9 @@ def config_credilisto_consulta_generales(request):
                 pendientes_seleccionados = request.POST.getlist('pendientes_seleccionados[]')
                 cruces=''
                 for dato in pendientes_seleccionados:
-
                     variable = dato
-                    variable = str(variable).split(",")
+                    #variable = str(variable).split(",")
+                    variable = unicode(variable).split(",")
                     cruces=cruces +';'+  str(variable[3])
                     valor_negativo_sub = int(variable[2]) * -1
                     if variable[0] == 'Nota':
@@ -3870,6 +3871,7 @@ def config_credilisto_consulta_generales(request):
                 # Realiza la solicitud POST al Service Layer para crear un nuevo pago efectuado
                 response_pagos_efectuados = requests.post(url_pagos_efectuados, headers=headers_pagos_efectuados,
                                                           data=payload_pagos_efectuados, verify=False)
+
 
                 # Verifica el estado de la respuesta
                 if response_pagos_efectuados.status_code == 201:
@@ -4369,8 +4371,6 @@ def config_servicio_crediya_lista(request):
         data = {'valor1': desembolso, 'valor2': interes, 'valor3':mitad}
         return JsonResponse(data)
 
-
-
 def config_servicio_credilisto_lista(request):
     # Render  administracion.html
     if request.method == 'GET' and request.is_ajax():
@@ -4396,8 +4396,6 @@ def config_servicio_credilisto_lista(request):
         data = {'valor1': desembolso, 'valor2': interes, 'valor3':mitad,'diferencia':diferencia}
         return JsonResponse(data)
 
-
-
 def config_servicio_codigoregistro_lista(request):
     # Render  administracion.html
     if request.method == 'GET' and request.is_ajax():
@@ -4406,8 +4404,6 @@ def config_servicio_codigoregistro_lista(request):
             config_servicio_codigoregistro_lista(request)
         data = {'valor1': codigo}
         return JsonResponse(data)
-
-
 
 def config_servicio_credilisto_registro(request):
     # Render  administracion.html
@@ -4507,10 +4503,6 @@ def config_servicio_credilisto_registro(request):
 
         return HttpResponseRedirect('/configuracion/servicio_credilisto_registro/')
 
-
-
-
-
 def config_servicio_codigoregistro_registro(request):
     # Render  administracion.html
 
@@ -4541,9 +4533,6 @@ def config_servicio_codigoregistro_registro(request):
                              'Se ha creado el código número ' + str(codigoregistro) + ' satisfactoriamente.')
 
         return HttpResponseRedirect('/configuracion/usuarios/')
-
-
-
 
 def config_servicio_registro_empresas_aut(request):
     # Render  administracion.html
@@ -4714,6 +4703,8 @@ def informacion_pedidos_otros_canales_solicitud(request, ):
         empresa = request.GET.get('empresa')
         pedido = request.GET.get('pedido')
         estado = request.GET.get('estado')
+        pedido_cliente = request.GET.get('pedido_cliente')
+
         if estado=='enproceso':
             estado='en proceso'
         if not fecha_inicio == '' and not fecha_fin == '':
@@ -4728,6 +4719,8 @@ def informacion_pedidos_otros_canales_solicitud(request, ):
         if not pedido == '':
             lista_infoc = lista_infoc.filter(num_pedido=int(pedido))
 
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(numero_pedido_cliente=pedido_cliente)
 
         cuenta = lista_infoc.count()
         paginador = Paginator(lista_infoc, PAGINADOR)
@@ -4857,6 +4850,8 @@ def informacion_pedidos_otros_canales_empresario_solicitud(request, ):
         pedido = request.GET.get('pedido')
         estado = request.GET.get('estado')
         codigo = request.GET.get('codigo')
+        pedido_cliente = request.GET.get('pedido_cliente')
+
         if estado=='enproceso':
             estado='en proceso'
         if not fecha_inicio == '' and not fecha_fin == '':
@@ -4869,6 +4864,9 @@ def informacion_pedidos_otros_canales_empresario_solicitud(request, ):
             lista_infoc= lista_infoc.filter(num_detalle__num_pedido__estado=estado)
         if not codigo == '':
             lista_infoc = lista_infoc.filter(empresa__codigo=codigo)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
         cuenta = lista_infoc.count()
         paginador = Paginator(lista_infoc, PAGINADOR)
         pagina = request.GET.get('page')
@@ -4933,6 +4931,7 @@ def informacion_pedidos_otros_canales_empresario_facturar(request, ):
         estado = request.GET.get('estado') or ''
         referencia = request.GET.get('referencia') or ''
         u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
 
         if estado=='enproceso':
             estado='en proceso'
@@ -4948,6 +4947,10 @@ def informacion_pedidos_otros_canales_empresario_facturar(request, ):
             lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
         if not u_plu == '':
             lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente = pedido_cliente)
+
+        lista_infoc = lista_infoc.exclude(cantidad=F('cantidadfacturada'))
         cuenta = lista_infoc.count()
         paginador = Paginator(lista_infoc, PAGINADOR)
         pagina = request.GET.get('page')
@@ -4970,12 +4973,15 @@ def informacion_pedidos_otros_canales_empresario_facturar(request, ):
             fecha=info.fecha
             if fecha == None:
                 fecha =''
-            cantidad_real=info.cantidad-info.cantidadfacturada
+            cantidad_real=info.cantidad
+            cantidad_pendientes_facturar = info.cantidadrecibo - info.cantidadfacturada
             info_dict = {
 
                 'num_pedido': info.num_detalle.num_pedido.num_pedido,
-                'cantidad': cantidad_real,
+                'cantidadpedido': cantidad_real,
                 'cantidadfactura': info.cantidadfacturada,
+                'cantidadrecibida': info.cantidadrecibo,
+                'cantidadpendientefacturar':cantidad_pendientes_facturar,
                 'pk': info.pk,
                 'codigo': info.empresa.codigo,
                 'fecha': fecha,
@@ -4996,9 +5002,135 @@ def informacion_pedidos_otros_canales_empresario_facturar(request, ):
         }
 
         return JsonResponse(response_dict)
+    
+def config_ordenes_otroscanales_empresario_facturacion_excel(request):
+
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio') or ''
+        fecha_fin = request.GET.get('fecha_fin') or ''
+        empresa_input = request.GET.get('empresa_input') or ''
+        pedido = request.GET.get('pedido') or ''
+        estado = request.GET.get('estado') or ''
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente = pedido_cliente)
+
+        lista_infoc = lista_infoc.exclude(cantidad=F('cantidadfacturada'))
+
+        subtitulo = "Historial_Factura_pedidos"
+
+        response = HttpResponse(content_type='application/ms-excel')
+        response['Content-Disposition'] = 'attachment; filename="LISTA_HISTORIAL_PEDIDOS.xls"'
+
+        wb = xlwt.Workbook(encoding='utf-8')
+        ws = wb.add_sheet(subtitulo)
+
+        # Sheet header, first row
+        row_num = 0
+
+        font_style = xlwt.XFStyle()
+        font_style.font.bold = True
+
+        columns = [
+            'PEDIDO',
+            'CLIENTE',
+            'PED',
+            'FAC',
+            'REC',
+            'FAC PEN',
+            'U_PLU',
+            'REFERENCIA',
+            'OBSERVACIONES',
+            'EMPRESA',
+            'PEDIDO CLIENTE',
+        ]
+
+        for col_num in range(len(columns)):
+            cwidth = ws.col(col_num).width
+            if (len(columns[col_num]) * 367) > cwidth:
+                ws.col(col_num).width = (len(columns) * 367)
+            ws.write(row_num, col_num, columns[col_num], font_style)
+
+        # Sheet body, remaining rows
+        font_style = xlwt.XFStyle()
+
+        rows = []
+
+        for info in lista_infoc:
+            fecha = info.fecha
+            if fecha == None:
+                fecha = ''
+            cantidad_real = info.cantidad
+            cantidad_pendientes_facturar = info.cantidadrecibo - info.cantidadfacturada
+            
+            
+            num_pedido = info.num_detalle.num_pedido.num_pedido
+            cliente = info.num_detalle.num_pedido.empresa.nombre
+            cantidadpedido = cantidad_real
+            cantidadrecibida = info.cantidadrecibo
 
 
+            cantidadfactura = info.cantidadfacturada
 
+            cantidadpendientefacturar =cantidad_pendientes_facturar
+            codigo = info.empresa.codigo
+            fecha = fecha
+            referencia = info.num_detalle.referencia
+            u_plu = info.num_detalle.u_plu
+            nombre = info.num_detalle.nombre
+            observaciones = info.num_detalle.observaciones
+            empresa = info.empresa.nombre
+
+            pedido_cliente = info.num_detalle.num_pedido.numero_pedido_cliente
+
+            datos = [(
+                num_pedido,
+                str(cliente),
+                cantidadpedido,
+                cantidadfactura,
+                cantidadrecibida,
+                cantidadpendientefacturar,
+                u_plu,
+                referencia,
+                nombre,
+                empresa,
+                pedido_cliente,
+            )]
+            rows.extend(datos)
+
+        for row in rows:
+            row_num += 1
+            for col_num in range(len(row)):
+                ws.write(row_num, col_num, row[col_num], font_style)
+
+        wb.save(response)
+        return response
 
 
 def informacion_pedidos_otros_canales_empresario_recibo(request, ):
@@ -5019,6 +5151,9 @@ def informacion_pedidos_otros_canales_empresario_recibo(request, ):
         estado = request.GET.get('estado') or ''
         referencia = request.GET.get('referencia') or ''
         u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+
         if estado=='enproceso':
             estado='en proceso'
         if not fecha_inicio == '' and not fecha_fin == '':
@@ -5033,6 +5168,9 @@ def informacion_pedidos_otros_canales_empresario_recibo(request, ):
             lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
         if not u_plu == '':
             lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
         cuenta = lista_infoc.count()
         paginador = Paginator(lista_infoc, PAGINADOR)
         pagina = request.GET.get('page')
@@ -5068,6 +5206,7 @@ def informacion_pedidos_otros_canales_empresario_recibo(request, ):
                 'imagen': imagenes,
                 'cantidadped': info.cantidad,
                 'cantidadrecibo': info.cantidadrecibo,
+                'cantidadfacturada':info.cantidadfacturada,
                 'pk': info.pk,
                 'codigo': info.empresa.codigo,
                 'fecha': fecha,
@@ -5088,10 +5227,6 @@ def informacion_pedidos_otros_canales_empresario_recibo(request, ):
         }
 
         return JsonResponse(response_dict)
-
-
-
-
 
 def admin_graficas_powerbi(request):
     # Render  administracion.html
@@ -5124,7 +5259,6 @@ def admin_graficas_powerbi(request):
 
         return HttpResponseRedirect('/configuracion/definiciones/graficas/')
 
-
 def facturacion_otros_canales(request):
     if request.method == 'GET':
         current_user = request.user
@@ -5141,46 +5275,70 @@ def facturacion_otros_canales(request):
         })
 
     elif request.method == 'POST':
-        items = request.POST.dict()
-        indices = sorted(set([k.split('[')[1].split(']')[0] for k in items.keys() if k.startswith('items[')]))
+        try:
+            try:
+                data = json.loads(request.body)
+            except ValueError:
+                return HttpResponse(json.dumps({'ok': False, 'error': 'JSON inválido'}), content_type='application/json', status=400)
 
-        pedido_unico = None
+            resultado_log = []
+            indices = data.get('seleccionados', [])
+            pedido_unico = None
+            resultado = all(item['cantidad'] <= item['max_facturar'] for item in indices)
+            if not resultado:
+                resultado_log.append({'status': 'Cantidad Inválida'})
+                return HttpResponse(json.dumps({'ok': False, 'error': resultado_log}), status=400,
+                                    content_type='application/json')
 
-        for i in indices:
-            pk = items.get('items[%s][pk]' % i)
-            cantidad = int(items.get('items[%s][cantidad]' % i, 0))
+            for i in indices:
+                pk = i.get('pk')
+                cantidad = i.get('cantidad')
+                fecha_facturar = i.get('fecha_facturar')
+                id_asignacion = 0
 
-            asignacion = AsignacionPedidosOtrosCanales.objects.filter(pk=pk).first()
-            if asignacion:
-                if pedido_unico is None:
-                    pedido_unico = asignacion.num_detalle.num_pedido_id
-                elif pedido_unico != asignacion.num_detalle.num_pedido_id:
-                    # Protección backend si alguien manipula HTML
-                    return HttpResponseRedirect('/configuracion/orden_empresiario_otroscanales_facturar/')
+                asignacion = AsignacionPedidosOtrosCanales.objects.filter(pk=pk).first()
+                if asignacion:
+                    if pedido_unico is None:
+                        pedido_unico = asignacion.num_detalle.num_pedido_id
+                    elif pedido_unico != asignacion.num_detalle.num_pedido_id:
+                        # Protección backend si alguien manipula HTML
+                        return HttpResponseRedirect('/configuracion/orden_empresiario_otroscanales_facturar/')
 
-                asignacion.cantidadfacturada += cantidad
-                asignacion.save()
+                    asignacion.cantidadfacturada += cantidad
+                    asignacion.save()
+                    try:
+                        historial_facturacion = HistorialFacturacion(
+                            asignacion_id=asignacion.pk,
+                            cantidad_facturada=cantidad,
+                            fecha=fecha_facturar,
+                            cantidad_recibidas = asignacion.cantidadrecibo,
+                            cantidad_pendiente_facturar = (asignacion.cantidadfacturada - asignacion.cantidad)*-1,
+                        )
+                        historial_facturacion.save()
+                    except Exception as e:
+                        resultado_log.append({'id': pedido_id, 'status': 'Error crear Historial', 'error': str(e)})
 
-                pedido_id = asignacion.num_detalle.num_pedido_id
-                detalles = DetallesPedidosOtrosCanales.objects.filter(num_pedido_id=pedido_id)
+                    pedido_id = asignacion.num_detalle.num_pedido_id
+                    detalles = DetallesPedidosOtrosCanales.objects.filter(num_pedido_id=pedido_id)
 
-                completado = True
-                for detalle in detalles:
-                    total_facturado = AsignacionPedidosOtrosCanales.objects.filter(
-                        num_detalle=detalle
-                    ).aggregate(total=models.Sum('cantidadfacturada'))['total'] or 0
+                    completado = True
+                    for detalle in detalles:
+                        total_facturado = AsignacionPedidosOtrosCanales.objects.filter(
+                            num_detalle=detalle
+                        ).aggregate(total=models.Sum('cantidadfacturada'))['total'] or 0
 
-                    if total_facturado < detalle.cantidad:
-                        completado = False
-                        break
+                        if total_facturado < detalle.cantidad:
+                            completado = False
+                            break
 
-                estado = 'completado' if completado else 'pendiente'
-                PedidosOtrosCanales.objects.filter(pk=pedido_id).update(estado=estado)
+                    estado = 'completado' if completado else 'pendiente'
+                    PedidosOtrosCanales.objects.filter(pk=pedido_id).update(estado=estado)
+                    a=3
+            return HttpResponse(json.dumps({'ok': True}), content_type='application/json')
 
-        return HttpResponseRedirect('/configuracion/orden_empresiario_otroscanales_facturar/')
-
-
-
+        except Exception as e:
+            # Error inesperado
+            return HttpResponse(json.dumps({'ok': False, 'error': str(e)}), content_type='application/json', status=500)
 
 def recibo_otros_canales(request):
     if request.method != 'POST':
@@ -5209,12 +5367,22 @@ def recibo_otros_canales(request):
             destinatarios = set()  # emails de usuarios asociados a la empresa (evita duplicados)
             empresa_obj = None
 
+            resultado = all(item['cantidad'] <= item['max_recibir'] for item in lista)
+            if not resultado:
+                resultado_log.append({'status': 'Cantidad Inválida'})
+                return HttpResponse(json.dumps({'ok': False, 'error': resultado_log}),status=400, content_type='application/json')
+
+
             for p in lista:
                 pedido_id = p.get('id')
                 try:
                     cantidad = int(p.get('cantidad', 0))
+                    fecha_recibir = p.get('fecha_recibir')
+                    novedad =p.get('novedad')
                 except (TypeError, ValueError):
                     cantidad = 0
+                    fecha_recibir = False
+                    novedad = ''
                 novedad = (p.get('novedad', '') or '').strip()
 
                 if not pedido_id or cantidad <= 0:
@@ -5231,13 +5399,24 @@ def recibo_otros_canales(request):
                 if not empresa_obj:
                     empresa_obj = asignacion.empresa  # es un FK a Empresas
 
-                # Actualizar registro tal como antes (sumando cantidad recibida)
+                # Crear registro de historial de recepción
                 try:
+                    historial_recepcion = HistorialRecepcion(
+                        asignacion_id = asignacion.pk,
+                        cantidad_recibida = cantidad,
+                        fecha = fecha_recibir if fecha_recibir else date.today(),
+                        cantidad_recibida_acumulada = asignacion.cantidadrecibo,
+                        cantidad_facturada_acumulada = asignacion.cantidadfacturada,
+                        descripcion = novedad
+                    )
+                    historial_recepcion.save()
+
                     asignacion.cantidadrecibo = (asignacion.cantidadrecibo or 0) + cantidad
                     asignacion.save()
+
                 except Exception as e:
-                    resultado_log.append({'id': pedido_id, 'status': 'error_guardado', 'error': str(e)})
-                    # seguir con el resto sin detener todo
+                    resultado_log.append({'id': pedido_id, 'status': 'Error al crear el historial. Se ha presentado un inconveniente al intentar generar el historial en el sistema. Le recomendamos intentar nuevamente. En caso de que el problema persista, por favor comuníquese con el área de soporte técnico para su debida revisión', 'error': str(e)})
+
 
                 # Datos para el cuerpo del correo
                 detalles = getattr(asignacion, 'num_detalle', None)
@@ -5323,9 +5502,6 @@ def recibo_otros_canales(request):
         # Error inesperado
         return HttpResponse(json.dumps({'ok': False, 'error': str(e)}), content_type='application/json', status=500)
 
-
-
-
 def detalle_grafica(request, grafica_id):
 
     try:
@@ -5371,8 +5547,6 @@ def detalle_grafica(request, grafica_id):
         return JsonResponse({'status': '200', 'mensaje': 'El pais : ' + str(pais) +
                                                          ' has sido  borrado exitosamente'})
 
-
-
 def config_graficas_borrar(request, grafica_id):
     if request.method == 'GET':
 
@@ -5386,9 +5560,6 @@ def config_graficas_borrar(request, grafica_id):
                                  'Se ha borrado la grafica ' + str(grafica_id) + ' satisfactoriamente')
 
         return HttpResponseRedirect('/configuracion/definiciones/graficas/')
-
-
-
 
 def admin_graficas_actuales_pcs_powerbi(request):
     # Render  administracion.html
@@ -5404,8 +5575,6 @@ def admin_graficas_actuales_pcs_powerbi(request):
                                                           'permiso_usuario': usuario_datos})
     else:
         pass
-
-
 
 def admin_graficas_empresario_cliente_powerbi(request):
     # Render  administracion.html
@@ -5443,8 +5612,6 @@ def admin_graficas_empresario_cliente_powerbi(request):
                                                           'permiso_usuario': usuario_datos})
     else:
         pass
-
-
 
 @xframe_options_exempt
 def admin_graficas_actuales_empresarios_powerbi(request):
@@ -5484,8 +5651,6 @@ def admin_graficas_actuales_empresarios_powerbi(request):
     else:
         pass
 
-
-
 def admin_graficas_comerciales_powerbi(request,grafica_id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -5523,7 +5688,6 @@ def admin_graficas_comerciales_powerbi(request,grafica_id):
                                                           'permiso_usuario': usuario_datos})
     else:
         pass
-
 
 def admin_graficas_exportaciones_powerbi(request,grafica_id):
     # Render  administracion.html
@@ -5563,8 +5727,6 @@ def admin_graficas_exportaciones_powerbi(request,grafica_id):
     else:
         pass
 
-
-
 def admin_graficas_desarrollo_empresarial_powerbi(request,grafica_id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -5602,7 +5764,6 @@ def admin_graficas_desarrollo_empresarial_powerbi(request,grafica_id):
                                                           'permiso_usuario': usuario_datos})
     else:
         pass
-
 
 def admin_graficas_administrativo_financiero_powerbi(request,grafica_id):
     # Render  administracion.html
@@ -5642,7 +5803,6 @@ def admin_graficas_administrativo_financiero_powerbi(request,grafica_id):
     else:
         pass
 
-
 def admin_graficas_mercadeo_innovacion_powerbi(request,grafica_id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -5681,8 +5841,6 @@ def admin_graficas_mercadeo_innovacion_powerbi(request,grafica_id):
     else:
         pass
 
-
-
 def admin_graficas_operaciones_logistica_powerbi(request,grafica_id):
     # Render  administracion.html
     if request.method == 'GET':
@@ -5720,10 +5878,6 @@ def admin_graficas_operaciones_logistica_powerbi(request,grafica_id):
                                                           'permiso_usuario': usuario_datos})
     else:
         pass
-
-
-
-
 
 def admin_graficas_adicional_powerbi(request,grafica_id):
     # Render  administracion.html
@@ -5841,8 +5995,6 @@ def admin_graficas_formacion_empresario_powerbi(request):
     else:
         pass
 
-
-
 def admin_graficas_formacion_cliente_powerbi(request):
     # Render  administracion.html
     if request.method == 'GET':
@@ -5881,9 +6033,6 @@ def admin_graficas_formacion_cliente_powerbi(request):
                                                           'permiso_usuario': usuario_datos})
     else:
         pass
-
-
-
 
 def config_respuesta_pedido(request):
     # Render  administracion.html
@@ -5966,7 +6115,6 @@ def config_respuesta_pedido(request):
     else:
         pass
 
-
 def config_respuesta_seg_pedido(request):
     # Render  administracion.html
     if request.method == 'POST':
@@ -6033,7 +6181,6 @@ def config_respuesta_seg_pedido(request):
     else:
         pass
 
-
 def config_respuesta_ter_pedido(request):
     # Render  administracion.html
     if request.method == 'POST':
@@ -6094,8 +6241,6 @@ def config_respuesta_ter_pedido(request):
     else:
         pass
 
-
-
 def config_respuesta_quin_pedido(request):
     # Render  administracion.html
     if request.method == 'POST':
@@ -6155,7 +6300,6 @@ def config_respuesta_quin_pedido(request):
         return HttpResponseRedirect('/configuracion/solicitud_pedido_orden/detalle/'+ entry_pedido +'/')
     else:
         pass
-
 
 def config_respuesta_sex_pedido(request):
     # Render  administracion.html
@@ -6250,7 +6394,6 @@ def config_respuesta_sex_pedido(request):
     else:
         pass
 
-
 def config_respuesta_sept_pedido(request):
     # Render  administracion.html
     if request.method == 'POST':
@@ -6311,11 +6454,10 @@ def config_respuesta_sept_pedido(request):
                     accion='fallo al enviar la respuesta al pedido'
                 )
                 log.save()
-                
+
         return HttpResponseRedirect('/configuracion/solicitud_pedido_orden/detalle/'+ entry_pedido +'/')
     else:
         pass
-
 
 def config_respuesta_oct_pedido(request):
     # Render  administracion.html
@@ -6420,7 +6562,6 @@ def config_respuesta_oct_pedido(request):
         return HttpResponseRedirect('/configuracion/solicitud_pedido_orden/detalle/' + entry_pedido + '/')
     else:
         pass
-
 
 def config_respuesta_cuar_pedido(request):
     # Render  administracion.html
@@ -8309,6 +8450,7 @@ def config_informe_recibo(request):
             columns = ['Nombre artesano',
                        'Código artesano',
                        'Código  artículo',
+                       'U_plu',
                        'Descripción artículo',
                        'Número pedido',
                        'Fecha pedido',
@@ -8348,30 +8490,32 @@ def config_informe_recibo(request):
 
                 for cuenta in response1:
                     codigo_arancelaria = cuenta['U_HBT1_ARANCEL']
-                    if cuenta['PriceList'] == 2:
+                    if cuenta['PriceList'] == 11: 
                         precioventa = cuenta['Price']
-                    if cuenta['PriceList'] == 11:
+                    if cuenta['PriceList'] == 2:
                         preciocompra = cuenta['Price']
                 cantidad_pendiente=d.cantidad-d.cantidadrecibo
                 nombre_artesano=d.empresa.nombre
                 codigo_artesano=d.empresa.codigo
                 codigo_articulo=str(d.num_detalle.referencia)
+                u_plu =str(d.num_detalle.u_plu)
                 descripcion_articulo=d.num_detalle.nombre
                 numero_pedido = str(d.pk),
                 fecha_pedido = (d.fecha).strftime('%Y-%m-%d'),
-                numero_u_pedidas = str(d.cantidad)
-                numero_u_pendientes = str(cantidad_pendiente)
-                numero_u_entregadas = str(d.cantidadrecibo)
-                valor_c_unidad = str(preciocompra)
-                valor_v_unidad = str(precioventa)
-                valor_c_pedido = str(preciocompra*d.cantidad)
-                valor_c_pendiente = str(preciocompra*cantidad_pendiente)
-                valor_v_pedido = str(precioventa*d.cantidad)
+                numero_u_pedidas = int(d.cantidad)
+                numero_u_pendientes = int(cantidad_pendiente)
+                numero_u_entregadas = int(d.cantidadrecibo)
+                valor_c_unidad = int(preciocompra)
+                valor_v_unidad = int(precioventa)
+                valor_c_pedido = int(preciocompra*d.cantidad)
+                valor_c_pendiente = int(preciocompra*cantidad_pendiente)
+                valor_v_pedido = int(precioventa*d.cantidad)
                 partida_arancelaria = codigo_arancelaria
                 datos = [(
                     nombre_artesano,
                     codigo_artesano,
                     codigo_articulo,
+                    u_plu,
                     descripcion_articulo,
                     numero_pedido,
                     fecha_pedido,
@@ -8439,6 +8583,7 @@ def config_informe_pedido_otros_can(request):
                        'PEDIDO CLIENTE',
                        'CLIENTE',
                        'CANTIDADA',
+                       'U_PLU',
                        'REFERENCIA SAP',
                        'REFERENCIA CLIENTE',
                        'DESCRIPCION',
@@ -8463,6 +8608,7 @@ def config_informe_pedido_otros_can(request):
                 pedido_cliente=d.num_detalle.num_pedido.numero_pedido_cliente
                 cliente=d.num_detalle.num_pedido.empresa.nombre
                 cantidad=d.cantidad
+                u_plu = d.num_detalle.u_plu
                 referencia_sap=d.num_detalle.referencia
                 descripcion=d.num_detalle.nombre
                 referencia_cliente=''
@@ -8476,10 +8622,10 @@ def config_informe_pedido_otros_can(request):
                     pedido_cliente,
                     cliente,
                     cantidad,
+                    u_plu,
                     referencia_sap,
                     referencia_cliente,
                     descripcion,
-
                     empresaa,
                     observaciones,
                 )]
@@ -8647,6 +8793,7 @@ def config_informe_cliente_fact(request):
             columns = ['Empresario',
                        'Item',
                        'Número de Artículo',
+                       'U_plu',
                        'Descripción Español',
                        'Descripción inglés',
                        'Cantidad a facturar',
@@ -8713,6 +8860,7 @@ def config_informe_cliente_fact(request):
                 item=''
                 numero_articulo=d.num_detalle.referencia
                 descripcion_esp=d.num_detalle.nombre
+                u_plu = d.num_detalle.u_plu,
                 descripcion_ing=''
                 cantidad_fact=d.cantidadfacturada
                 costo=preciocompra
@@ -8727,6 +8875,7 @@ def config_informe_cliente_fact(request):
                     empresaa,
                     numero_articulo,
                     item,
+                    u_plu,
                     descripcion_esp,
                     descripcion_ing,
                     cantidad_fact,
@@ -8870,12 +9019,6 @@ def reporte_historial_empresa(request):
         wb.save(response)
         return response
 
-
-
-
-
-
-
 def reporte_generacion_facturas(request):
     if request.method == 'POST':
         hoy = date.today().strftime("%Y-%m-%d")
@@ -8923,7 +9066,7 @@ def reporte_generacion_facturas(request):
         enunciado_style = xlwt.XFStyle()
         enunciado_font = xlwt.Font()
         enunciado_font.bold = True
-        enunciado_style.font = enunciado_font
+        #enunciado_style.font = enunciado_font
 
         enunciados = [
             ("ORDEN DE VENTA", ''),
@@ -8955,7 +9098,7 @@ def reporte_generacion_facturas(request):
         font_style = xlwt.XFStyle()
         font_style.font.bold = True
 
-        columns = ['Nro pedido cliente', 'Nro pedido SAP', 'Cliente', 'Codigo cliente', 'Número de Artículo',
+        columns = ['Nro pedido cliente', 'Nro pedido SAP', 'Cliente', 'Codigo cliente', 'Número de Artículo','U_plu',
                    'Descripción', 'Cantidad Pedido', 'Cantidad Facturar', 'Cantidad Pendiente', 'Costo', 'Venta',
                    'Base Unitaria Precio USD', 'Total Costo', 'Total Venta', 'Total Venta USD',
                    'Código Partida Arancelaria', 'Margen']
@@ -8995,7 +9138,7 @@ def reporte_generacion_facturas(request):
             total_costo = cantidad_facturar * preciocompra
             total_venta = cantidad_facturar * precioventa
             total_venta_usd = base_unitaria * cantidad_facturar
-            resultado = 1.0 - (preciocompra / precioventa)
+            resultado = 1.0 - (preciocompra / precioventa) if precioventa != 0 else 1
 
             nro_pedido_cliente = d.num_detalle.num_pedido.numero_pedido_cliente
             nro_pedido = d.num_detalle.num_pedido.num_pedido
@@ -9003,8 +9146,9 @@ def reporte_generacion_facturas(request):
             codigo_cliente = d.empresa.codigo
             numero_articulo = d.num_detalle.referencia
             descripcion = d.num_detalle.nombre
+            u_plu = d.num_detalle.u_plu
 
-            datos = [(nro_pedido_cliente, nro_pedido, cliente, codigo_cliente, numero_articulo, descripcion,
+            datos = [(nro_pedido_cliente, nro_pedido, cliente, codigo_cliente, numero_articulo, u_plu,descripcion,
                       cantidad_pedido, cantidad_facturar, cantidad_pendiente, preciocompra, precioventa,
                       base_unitaria, total_costo, total_venta, total_venta_usd, codigo_arancelaria, resultado)]
             rows.extend(datos)
@@ -9016,9 +9160,6 @@ def reporte_generacion_facturas(request):
 
         wb.save(response)
         return response
-
-
-
 
 def reporte_servicio_crediya(request):
 
@@ -9111,8 +9252,6 @@ def reporte_servicio_crediya(request):
         wb.save(response)
         return response
 
-
-
 def reporte_facturas_activas(request):
     if request.method == 'GET':
         current_user = request.user
@@ -9178,9 +9317,6 @@ def reporte_facturas_activas(request):
 
         wb.save(response)
         return response
-
-
-
 
 def reporte_servicio_crediya_informe(request):
 
@@ -9670,6 +9806,7 @@ def config_excel_pedidos_externos(request):
 
         # Último registro para consecutivo
         ultimo_registro = PedidosOtrosCanales.objects.all().last()
+        consecutivo_ant =1 if ultimo_registro is None else ultimo_registro.num_pedido
         consecutivo = 1 if ultimo_registro is None else (ultimo_registro.num_pedido + 1)
 
         # Campos opcionales desde el Excel
@@ -9687,12 +9824,18 @@ def config_excel_pedidos_externos(request):
             numero_pedido_cliente=nro_pedido,   # Puede ser None
         )
         pedidootros.save()
+        u_plu_list = []
 
         # Recorrer filas desde la 7 (A7, B7, C7, ...)
         for row in sheet.iter_rows(min_row=7, values_only=True):
             u_plu = row[0]
             necesidad = row[1]
             observacion = row[2]
+            proveedor_code = row[3]
+            empresario_plus = False
+            articulo_plus = False
+
+
 
             # Validar cantidad numérica (Py2.7)
             if isinstance(necesidad, (int, float, long)):
@@ -9703,7 +9846,7 @@ def config_excel_pedidos_externos(request):
                         u_plu = u_plu.strip()
 
                     # Buscar en Portal por PLU
-                    articulos_plu_qs = MaestroArticulo.objects.filter(u_plu=u_plu)
+                        articulos_plu_qs = MaestroArticulo.objects.filter(u_plu=u_plu)
 
                     if not articulos_plu_qs.exists():
                         # No está en Portal → consultar SAP
@@ -9804,12 +9947,48 @@ def config_excel_pedidos_externos(request):
 
                                 # Validar proveedor en Portal
                                 empresario = Empresas.objects.filter(codigo=item.get('ProveedorCodigo')).first()
+                                codigo = item.get('ProveedorCodigo')
                                 if not empresario:
-                                    pedidootros.delete()
-                                    messages.add_message(
-                                        request, messages.ERROR,
-                                        'En Portal Conecta no se encuentra registrado el proveedor: '+item.get('ProveedorNombre')+' - '+item.get('ProveedorCodigo')
+                                    config_servicio_registro_empresas_aut(item.get('ProveedorCodigo'))
+                                    url2 = IP_SAP + "SQLQueries('EmpresariosListaConsultas')/List?empresario= '" + codigo + "'"
+
+                                    response = sap_request(url2)
+                                    response = response.text
+                                    response = response.replace('null', ' " " ')
+                                    response = ast.literal_eval(response)
+                                    response = response['value']
+                                    if response == []:
+                                        messages.add_message(request, messages.ERROR,
+                                                             'No se encontro el codigo  ' + str(
+                                                                 codigo) + ' en SAP.')
+
+                                        return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
+                                    for datos in response:
+                                        id = datos['CardCode']
+                                        nombre = datos['CardName']
+                                        nit = datos['LicTradNum']
+                                        telefono_emp = datos['Phone1']
+                                        email_empre = datos['E_Mail']
+                                        direccion_empresa = datos['Address']
+                                        ean = datos['U_EAN']
+                                        tipo = datos['CardType']
+                                    if tipo == 'S':
+                                        tipo = 'Empresario'
+                                    else:
+                                        tipo = 'Cadena'
+                                    # Si no existe, es una creación
+                                    empresasr = Empresas(
+                                        nombre=nombre,
+                                        nit=nit,
+                                        telefono=telefono_emp,
+                                        movil=telefono_emp,
+                                        responsable=nombre,
+                                        tipo=tipo,
+                                        email=email_empre,
+                                        di=ean,
+                                        codigo=id,
                                     )
+                                    empresasr.save()
                                     return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
 
                                 # detallepedidootros = DetallesPedidosOtrosCanales(
@@ -9824,23 +10003,32 @@ def config_excel_pedidos_externos(request):
                                 # )
                                 # detallepedidootros.save()
 
-                            detallepedidootros_plu = DetallesPedidosOtrosCanales_plus(
-                                num_pedido_id=int(consecutivo),
-                                cantidad=necesidad,
-                                u_plu=u_plu,
-                                observaciones=observacion,
-                            )
-                            detallepedidootros_plu.save()
 
-                            # # Más de un resultado → ambigüedad → guardar detalle parcial con PLU
-                            # detallepedidootros = DetallesPedidosOtrosCanales(
-                            #     num_pedido_id=int(consecutivo),
-                            #     cantidad=necesidad,
-                            #     u_plu=u_plu,
-                            #     observaciones=observacion,
-                            # )
-                            # detallepedidootros.save()
+                            u_plu_existe_plus = next((item for item in u_plu_list if item['u_plu'] == u_plu), False)
+                            if u_plu_existe_plus:
+                                num_pedido_existe = u_plu_existe_plus.get('num_pedido_id')
+                                u_plu_existe = u_plu_existe_plus.get('u_plu')
 
+                                detallepedidootros_plu = DetallesPedidosOtrosCanales_plus.objects.filter(num_pedido=num_pedido_existe).first()
+
+                            else:
+                                detallepedidootros_plu = DetallesPedidosOtrosCanales_plus(
+                                    num_pedido_id=int(consecutivo),
+                                    cantidad=necesidad,
+                                    u_plu=u_plu,
+                                    observaciones=observacion,
+                                )
+                                detallepedidootros_plu.save()
+                                u_plu_list.append({'u_plu':u_plu, 'num_pedido_id':int(consecutivo)})
+
+                                # # Más de un resultado → ambigüedad → guardar detalle parcial con PLU
+                                # detallepedidootros = DetallesPedidosOtrosCanales(
+                                #     num_pedido_id=int(consecutivo),
+                                #     cantidad=necesidad,
+                                #     u_plu=u_plu,
+                                #     observaciones=observacion,
+                                # )
+                                # detallepedidootros.save()
                     else:
                         # Ya existe al menos un artículo con ese PLU en Portal
                         count_plu = articulos_plu_qs.count()
@@ -9879,37 +10067,181 @@ def config_excel_pedidos_externos(request):
                             asignacion.save()
 
                         else:
-                            for articulo_plu in articulos_plu_qs:
-                                # Validar proveedor
-                                empresario = Empresas.objects.filter(codigo=articulo_plu.proveedorCodigo).first()
-                                if not empresario:
-                                    pedidootros.delete()
-                                    messages.add_message(
-                                        request, messages.ERROR,
-                                        'No se encuentra registrado el proveedor del producto en Portal Conecta'
+                            if proveedor_code is not None and (not isinstance(proveedor_code, basestring) or proveedor_code.strip() != u''):
+                                empresario_plus = Empresas.objects.filter(codigo=proveedor_code).first()
+                                articulo_plus = MaestroArticulo.objects.filter(u_plu=u_plu, proveedorCodigo=proveedor_code)
+                                if not articulo_plus:
+                                    url3 = (
+                                        IP_SAP + "SQLQueries('ProductosOtrosCanalesv1')/List?producto='" + unicode(u_plu) + "'"
                                     )
-                                    return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
 
-                                # Crear detalle completo
-                                # detallepedidootros = DetallesPedidosOtrosCanales(
-                                #     num_pedido_id=int(consecutivo),
-                                #     cantidad=necesidad,
-                                #     nombre=articulo_plu.itemName,
-                                #     referencia=articulo_plu.itemCode,
-                                #     u_plu=articulo_plu.u_plu,
-                                #     observaciones=observacion,
-                                #     empresa=empresario,
-                                #     # articulo=articulo,
-                                # )
-                                # detallepedidootros.save()
+                                    raw = sap_request(url3)
+                                    # Parseo robusto del cuerpo (preferir JSON)
+                                    try:
+                                        data_sap = json.loads(raw.text)  # {'value': [...]}
+                                    except ValueError:
+                                        # Fallback si viene como texto tipo dict
+                                        try:
+                                            data_sap = ast.literal_eval(raw.text)
+                                        except Exception:
+                                            data_sap = {}
 
-                            detallepedidootros_plu = DetallesPedidosOtrosCanales_plus(
-                                num_pedido_id=int(consecutivo),
-                                cantidad=necesidad,
-                                u_plu=u_plu,
-                                observaciones=observacion,
-                            )
-                            detallepedidootros_plu.save()
+                                    response_list = data_sap.get('value') or []
+                                    count = len(response_list)
+                                    if count == count_plu:
+                                        pedidootros.delete()
+                                        messages.add_message(
+                                            request, messages.ERROR,
+                                            'El proveedor con  {} no pertenece al producto {}'.format(proveedor_code, u_plu))
+                                        return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
+                                    elif count == 0:
+                                        pedidootros.delete()
+                                        messages.add_message(
+                                            request, messages.ERROR,
+                                            'No se encuentra el PLU ' + unicode(u_plu) + ' en el sistema SAP'
+                                        )
+                                        return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
+                                    else:
+                                        items = response_list
+                                        for item in items:
+                                            # Ver si ya existe en Portal por itemCode
+                                            articulo = MaestroArticulo.objects.filter(itemCode=item.get('ItemCode'))
+                                            if not articulo:
+                                                maestroarticulo = MaestroArticulo(
+                                                    itemCode=item.get('ItemCode'),
+                                                    codeBars=item.get('CodeBars'),
+                                                    itemName=item.get('ItemName'),
+                                                    proveedorCodigo=item.get('ProveedorCodigo'),
+                                                    proveedorNombre=item.get('ProveedorNombre'),
+                                                    u_plu=item.get('U_PLU'),
+                                                )
+                                                maestroarticulo.save()
+
+                                            # Validar proveedor en Portal
+                                            empresario = Empresas.objects.filter(codigo=item.get('ProveedorCodigo')).first()
+                                            codigo = item.get('ProveedorCodigo')
+                                            if not empresario:
+                                                config_servicio_registro_empresas_aut(item.get('ProveedorCodigo'))
+                                                url2 = IP_SAP + "SQLQueries('EmpresariosListaConsultas')/List?empresario= '" + codigo + "'"
+
+                                                response = sap_request(url2)
+                                                response = response.text
+                                                response = response.replace('null', ' " " ')
+                                                response = ast.literal_eval(response)
+                                                response = response['value']
+                                                if response == []:
+                                                    messages.add_message(request, messages.ERROR,
+                                                                         'No se encontro el codigo  ' + str(
+                                                                             codigo) + ' en SAP.')
+
+                                                    return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
+                                                for datos in response:
+                                                    id = datos['CardCode']
+                                                    nombre = datos['CardName']
+                                                    nit = datos['LicTradNum']
+                                                    telefono_emp = datos['Phone1']
+                                                    email_empre = datos['E_Mail']
+                                                    direccion_empresa = datos['Address']
+                                                    ean = datos['U_EAN']
+                                                    tipo = datos['CardType']
+                                                if tipo == 'S':
+                                                    tipo = 'Empresario'
+                                                else:
+                                                    tipo = 'Cadena'
+                                                # Si no existe, es una creación
+                                                empresasr = Empresas(
+                                                    nombre=nombre,
+                                                    nit=nit,
+                                                    telefono=telefono_emp,
+                                                    movil=telefono_emp,
+                                                    responsable=nombre,
+                                                    tipo=tipo,
+                                                    email=email_empre,
+                                                    di=ean,
+                                                    codigo=id,
+                                                )
+                                                empresasr.save()
+
+                                    articulo_plus = MaestroArticulo.objects.filter(u_plu=u_plu,proveedorCodigo=proveedor_code)
+                                    if not articulo_plus:
+                                        pedidootros.delete()
+                                        messages.add_message(
+                                            request, messages.ERROR,
+                                            'El proveedor con  {} no pertenece al producto {}'.format(proveedor_code,
+                                                                                                      u_plu))
+                                        return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
+                            else:
+                                pedidootros.delete()
+                                messages.add_message(
+                                    request, messages.ERROR,
+                                    'El producto {} no cuenta con el código de empleador registrado en el archivo Excel. Por favor, complete este dato para que el registro pueda ser procesado correctamente.'.format(u_plu)
+                                )
+                                return HttpResponseRedirect('/configuracion/excel_pedidos_externos/')
+
+
+                            u_plu_existe_plus = next((item for item in u_plu_list if item['u_plu'] == u_plu), False)
+                            if u_plu_existe_plus:
+                                num_pedido_existe = u_plu_existe_plus.get('num_pedido_id')
+                                u_plu_existe = u_plu_existe_plus.get('u_plu')
+
+                                detallepedidootros_plu = DetallesPedidosOtrosCanales_plus.objects.filter(num_pedido=num_pedido_existe).first()
+                                detallepedidootros_plu.cantidad += necesidad
+                                detallepedidootros_plu.save()
+
+                                for articulo in articulo_plus:
+                                    detallepedidootros = DetallesPedidosOtrosCanales(
+                                        num_pedido_id=int(consecutivo),
+                                        cantidad=necesidad,
+                                        nombre=articulo.itemName,
+                                        referencia=articulo.itemCode,
+                                        u_plu=articulo.u_plu,
+                                        observaciones=observacion,
+                                        empresa=empresario_plus,
+                                        multiple=True,
+                                        # articulo=articulo,
+                                    )
+                                    detallepedidootros.save()
+
+
+                                    asignacion = AsignacionPedidosOtrosCanales(
+                                        num_detalle_id=detallepedidootros.id,
+                                        cantidad=necesidad,
+                                        empresa_id=detallepedidootros.empresa.id,
+                                        fecha=hoy
+                                    )
+                                    asignacion.save()
+                            else:
+                                detallepedidootros_plu = DetallesPedidosOtrosCanales_plus(
+                                    num_pedido_id=int(consecutivo),
+                                    cantidad=necesidad,
+                                    u_plu=u_plu,
+                                    observaciones=observacion,
+                                )
+                                detallepedidootros_plu.save()
+                                u_plu_list.append({'u_plu': u_plu, 'num_pedido_id': int(consecutivo)})
+
+                                for articulo in articulo_plus:
+                                    detallepedidootros = DetallesPedidosOtrosCanales(
+                                        num_pedido_id=int(consecutivo),
+                                        cantidad=necesidad,
+                                        nombre=articulo.itemName,
+                                        referencia=articulo.itemCode,
+                                        u_plu=articulo.u_plu,
+                                        observaciones=observacion,
+                                        empresa=empresario_plus,
+                                        multiple=True,
+                                        # articulo=articulo,
+                                    )
+                                    detallepedidootros.save()
+
+                                    asignacion = AsignacionPedidosOtrosCanales(
+                                        num_detalle_id=detallepedidootros.id,
+                                        cantidad=necesidad,
+                                        empresa_id=detallepedidootros.empresa.id,
+                                        fecha=hoy
+                                    )
+                                    asignacion.save()
+
 
                             # Hay múltiples artículos con el mismo PLU → ambigüedad
                             # detallepedidootros = DetallesPedidosOtrosCanales(
@@ -10137,6 +10469,7 @@ def config_plantilla_excel_pedidos_externos(request):
         sheet['A6'] = 'Referencia / EAN'
         sheet['B6'] = 'Cantidad'
         sheet['C6'] = 'Observaciones'
+        sheet['D6'] = 'Código Proveedor'
         sheet['B4'] = 'AAAA/MM/DD'
 
         # Guardar el libro de trabajo en BytesIO
@@ -10559,9 +10892,9 @@ def config_enviar_correos_no_enviados(request):
             url3 = IP_SAP + "SQLQueries('ConsultaEmailEmpresa')/List?empresa='" + \
                        variable[3] + "'&dependencia='" + dependencias + "'"
             response2 = sap_request(url3)
-            response2 = ast.literal_eval(response2.text)
+            response2 = response2.json()
             response2 = response2['value']
-            if response2 == []:
+            if response2 == [] or response2[0]['E_MailL'] == None or response2[0]['E_MailL'] == '':
                 errores = HistorialErrorTarea(
                     accion='No se tiene correo asignado al titulo LOGISTICA Y DESPACHOS',
                     fecha=hoy,
@@ -10603,13 +10936,14 @@ def config_enviar_correos_no_enviados(request):
                                 tipo='enviado',
                                 email=correos
                             )
-                            enviados.save() 
+                            enviados.save()
                             registros_enviados = HistorialErrorTarea.objects.filter(pedido=variable[1])
                             registros_enviados.delete()
-                        except:
+                        except Exception as e:
                             now = datetime.now(pytz.timezone('America/Bogota'))
                             hoy = now.date()
                             hora = now.time()
+                            a = e
                             errores = HistorialErrorTarea(
                                 accion='Fallo al enviar al correo' + str(correos),
                                 fecha=hoy,
@@ -10690,7 +11024,7 @@ def config_indicadores_envio_emails(request):
 
 def indienvio_mail (request):
     if request.method == 'GET':
-        
+
         fecha_inicio = request.GET.get('fecha_inicio')
         fecha_fin = request.GET.get('fecha_fin')
 
@@ -10698,6 +11032,7 @@ def indienvio_mail (request):
 
         response = sap_request(url2)
         total = ast.literal_eval(response.text)
+        n_casos_pendientes = HistorialEmailEnviados.objects.filter(fecha__range=(fecha_inicio, fecha_fin),tipo='enviado').values('pedido').annotate(total=Count('pedido')).count()
         n_casos_pendientes = HistorialEmailEnviados.objects.filter(fecha__range=(fecha_inicio, fecha_fin),tipo='enviado').values('pedido').annotate(total=Count('pedido')).count()
         n_casos_no_pertenece = HistorialEmailEnviados.objects.filter(fecha__range=(fecha_inicio, fecha_fin),tipo='noregistrado').values('pedido').annotate(total=Count('pedido')).count()
         n_casos_finalizado = total-n_casos_pendientes-n_casos_no_pertenece
@@ -11035,7 +11370,98 @@ def config_usuarios(request):
         pass
 
 
+def config_maestro_articulos(request):
+    # Render  administracion.html
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        lista_maestro_articulos = MaestroArticulo.objects.all()
 
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+
+        return render(request, "config_maestro_articulos.html", {'user': current_user,
+                                                          'lista_maestro_articulos': lista_maestro_articulos,
+                                                        'permiso_usuario': usuario_datos,
+                                                        })
+    else:
+        pass
+
+def config_maestro_articulos_automatico(request):
+    if request.method == 'POST':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        nombre_usuario = current_user.first_name + ' ' + current_user.last_name
+        hoy = date.today()
+        u_plu = request.POST['u_plu']
+        maestro_articulos_existente = MaestroArticulo.objects.filter(u_plu=u_plu)
+
+        url3 = (IP_SAP + "SQLQueries('ProductosOtrosCanalesv1')/List?producto='"+ unicode(u_plu) + "'")
+
+        raw = sap_request(url3)
+        # Parseo robusto del cuerpo (preferir JSON)
+        try:
+            data_sap = json.loads(raw.text)  # {'value': [...]}
+        except ValueError:
+            # Fallback si viene como texto tipo dict
+            try:
+                data_sap = ast.literal_eval(raw.text)
+            except Exception:
+                data_sap = {}
+
+        response_list = data_sap.get('value') or []
+
+        if response_list:
+            for item in response_list:
+                a =3
+                proveedor = item.get('ProveedorCodigo')
+                maestro_articulos_existente = MaestroArticulo.objects.filter(u_plu=u_plu, proveedorCodigo=proveedor).first() if proveedor != ' ' else False
+
+                if not maestro_articulos_existente:
+                # Crear en Portal con datos de SAP
+                    maestroarticulo = MaestroArticulo(
+                        itemCode=item.get('ItemCode'),
+                        codeBars=item.get('CodeBars'),
+                        itemName=item.get('ItemName'),
+                        proveedorCodigo=item.get('ProveedorCodigo'),
+                        proveedorNombre=item.get('ProveedorNombre'),
+                        u_plu=item.get('U_PLU'),
+                        nombre_usuario = nombre_usuario,
+                    )
+                    maestroarticulo.save()
+                else:
+                    maestro_articulos_existente.codeBars=item.get('codeBars')
+                    maestro_articulos_existente.itemName = item.get('ItemName')
+                    maestro_articulos_existente.nombre_usuario = nombre_usuario,
+
+                    maestro_articulos_existente.save()
+
+            messages.add_message(request, messages.INFO,
+                                 'Se ha actualizado El maestro Articulos con u_plu ' + u_plu + ' satisfactoriamente.')
+            return HttpResponseRedirect('/configuracion/maestro_articulo/')
+
+        else:
+            messages.add_message(request, messages.WARNING, 'No se encontró el código PLU '  + u_plu + ' en SAP. Verifique que el artículo esté registrado correctamente.')
+            return HttpResponseRedirect('/configuracion/maestro_articulo/')
+
+def config_maestro_articulos_borrar(request,id):
+    if request.method == 'GET':
+
+        articulo = MaestroArticulo.objects.get(itemCode=id)
+        usuario_actual = request.user
+        current_user = request.user
+        tiene_relaciones = any(getattr(articulo, rel.get_accessor_name()).exists() for rel in articulo._meta.related_objects)
+
+        if tiene_relaciones:
+            messages.add_message(request, messages.ERROR, 'No es posible eliminar este artículo, ya que se encuentra asociado a otros registros del sistema')
+            return HttpResponseRedirect('/configuracion/maestro_articulo/')
+
+        else:
+            articulo.delete()
+            messages.add_message(request, messages.INFO,'Se ha borrado el Articulo con el u_plu ' + articulo.u_plu + ' satisfactoriamente')
+
+            return HttpResponseRedirect('/configuracion/maestro_articulo/')
 
 
 def procesar_pdfs(request):
@@ -11221,7 +11647,7 @@ def config_usuarios_registrar(request):
                            'email': correo,
                            'usuario_actual': usuario_actual,
                            })
-        
+
         if clave == clave2:
             clavef = clave
         else:
@@ -12107,47 +12533,54 @@ def config_usuarios_registrar_externos_comp(request):
 
 
 
+@require_http_methods(['GET', 'POST'])
 def config_usuarios_olvidar_contrasena(request):
-    # Render  administracion.html
     if request.method == 'GET':
+        return render(request, 'olvidar_contrasena_usuario.html', {
+            'solicitud_recibida': request.GET.get('solicitud') == 'recibida',
+        })
 
-        return render(request, "olvidar_contrasena_usuario.html", {
-                                                        })
-    else:
-        email = request.POST['email']
-        if User.objects.filter(email=email).exists():
-            letters = string.ascii_uppercase + string.digits + string.ascii_lowercase
-            palabra = ''
-            for i in range(10):
-                letra = random.choice(letters)
-                palabra = palabra + str(letra)
-            usuario = User.objects.filter(email=email).first()
-            usuario.set_password(palabra)
-            usuario.save()
-            subject, from_email, to = 'CAMBIO DE CONTRASEÑA', 'conectaportalweb@gmail.com', email
-            text_content = ''
+    confirmation = HttpResponseRedirect(request.path + '?solicitud=recibida')
+    try:
+        email = EmailField(max_length=254).clean(request.POST.get('email'))
+    except ValidationError:
+        return confirmation
 
-            html_content = '<h1>¡hola!</h1><br>' \
-                           '<p>Hola, se solicito un restablecimiento de contraseña para tu cuenta ' \
-                           ''+str(email)+' ingresa con la siguiente clave temporal al sistema </p>' \
-                           '<br><center><h2><mark>'+str(palabra)+'</mark></h2></center><br>' \
-                           '<p>si tu no realizaste la solicitud de cambio de contraseña, solo ignora este mensaje</p><br>' \
-                            '<br><p>Saludos,</p><br><p>CONECTA</p>'
+    usuario = User.objects.filter(email=email).first()
+    if usuario is None:
+        return confirmation
 
+    clave_temporal = get_random_string(length=10)
+    subject = 'CAMBIO DE CONTRASEÑA'
+    body = (
+        'Se solicitó un restablecimiento de contraseña para tu cuenta de Conecta. '
+        'Ingresa con esta clave temporal y cámbiala desde tu perfil: {}. '
+        'Si no solicitaste el cambio, comunícate con soporte.'
+    ).format(clave_temporal)
+    message = EmailMultiAlternatives(
+        subject, body, 'conectaportalweb@gmail.com', [usuario.email]
+    )
+    message.attach_alternative(
+        '<h1>Hola</h1><p>Se solicitó un restablecimiento de contraseña para tu cuenta de Conecta.</p>'
+        '<p>Ingresa con esta clave temporal y cámbiala desde tu perfil:</p>'
+        '<p><strong>{}</strong></p>'
+        '<p>Si no solicitaste el cambio, comunícate con soporte.</p>'
+        '<p>Saludos,<br>CONECTA</p>'.format(clave_temporal),
+        'text/html',
+    )
 
-            msg = EmailMultiAlternatives(subject, text_content, from_email, [to])
-            msg.attach_alternative(html_content, "text/html")
-            msg.send()
-            messages.add_message(request, messages.INFO,
-                                 'Se ha enviado el correo electronico')
-            return HttpResponseRedirect('/login/')
-        else:
-            error_user = 'Este correo no se encuentra registrado en el sistema'
-            return render(request, "olvidar_contrasena_usuario.html", {
-                'error_user': error_user,
-            })
+    try:
+        with transaction.atomic():
+            usuario.set_password(clave_temporal)
+            usuario.save(update_fields=['password'])
+            if message.send() != 1:
+                raise SMTPException('El servidor no confirmó el envío.')
+    except (SMTPException, SocketError):
+        logging.getLogger(__name__).warning(
+            'No se completó el envío del correo de recuperación.'
+        )
 
-
+    return confirmation
 
 
 def config_usuarios_borrar(request, id):
@@ -14515,18 +14948,19 @@ def factura_deudores_proveedor(request, form_id):
                                                              'permiso_usuario': usuario_datos,
                                                           })
 
+
 def config_solicitud_pedido_orden(request):
     formulas = []
     if request.method == 'GET':
         current_user = request.user
-        nombre=current_user.username
+        nombre = current_user.username
         usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
         empresa = User.objects.filter(username=nombre).first()
         empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
         empresa = empresa.empresa.nombre
-        pagina=str(0)
-        estado='bost_Open'
-	usuario_actual = request.user
+        pagina = str(0)
+        estado = 'bost_Open'
+        usuario_actual = request.user
         if not usuario_actual.is_staff:
             return HttpResponseRedirect('/login/')
 
@@ -14640,15 +15074,17 @@ def config_solicitud_pedido_orden(request):
             facturas_no_respondidas = RespuestaPedido.objects.filter(num_pedido=datos['DocNum'],
                                                                      estado='pendiente').filter(condiciones)
             facturas_no_respondidas = facturas_no_respondidas.exists()
-            if facturas_respondidas==True:
-                facturas_respondidas=RespuestaPedido.objects.filter(num_pedido=datos['DocNum'],estado='respondido').filter(condiciones).first()
-                documento_facturas_respondidas=facturas_respondidas.doc_respuesta
+            if facturas_respondidas == True:
+                facturas_respondidas = RespuestaPedido.objects.filter(num_pedido=datos['DocNum'],
+                                                                      estado='respondido').filter(condiciones).first()
+                documento_facturas_respondidas = facturas_respondidas.doc_respuesta
             else:
-                documento_facturas_respondidas=None
-            if facturas_no_respondidas==True:
-                facturas_no_respondidas='True'
+                documento_facturas_respondidas = None
+            if facturas_no_respondidas == True:
+                facturas_no_respondidas = 'True'
             else:
-                facturas_no_respondidas=None
+                facturas_no_respondidas = None
+
             fecha_contabilizacion = datetime.strptime(datos['DocDate'], '%Y-%m-%dT%H:%M:%SZ').strftime('%Y-%m-%d')
             fecha_entrega = datetime.strptime(datos['DocDueDate'], '%Y-%m-%dT%H:%M:%SZ').strftime('%Y-%m-%d')
             data_prueba = {
@@ -14656,22 +15092,117 @@ def config_solicitud_pedido_orden(request):
                 'n_pedido': datos['DocNum'],
                 'fecha_contabilizacion': fecha_contabilizacion,
                 'fecha_entrega': fecha_entrega,
-                'total': format(datos['DocTotal'], '0,.0f') ,
+                'total': format(datos['DocTotal'], '0,.0f'),
                 'documento_facturas_respondidas': documento_facturas_respondidas,
                 'facturas_no_respondidas': facturas_no_respondidas,
             }
             dato_lista.append(data_prueba)
         return render(request, "config_solicitud_pedido_orden.html", {'user': current_user,
-                                                                'lista_formulas': formulas,
-                                                                'lista_prueba': dato_lista,
-                                                                'fecha_inicio':fecha_inicio,
-                                                                'fecha_fin':fecha_fin,
-                                                                'estado':estado,
-                                                                'pedido':pedido,
-                                                                'permiso_usuario': usuario_datos,
-                                                                'pagina': pagina,
-                                                                'pagina_fin': str(int(pagina)+20),
-                                                                })
+                                                                      'lista_prueba': dato_lista,
+                                                                      'lista_formulas': formulas,
+                                                                      'estado': estado,
+                                                                      'permiso_usuario': usuario_datos,
+                                                                      'pagina': pagina,
+                                                                      'pagina_fin': str(int(pagina) + 20),
+                                                                      })
+    elif request.method == 'POST':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        nombre = current_user.username
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa = empresa.empresa.nombre
+        fecha_inicio = request.POST['fecha_inicio']
+        fecha_fin = request.POST['fecha_fin']
+        pagina = request.POST['pagina']
+        pedido = request.POST.get('pedido', '')
+
+        try:
+            paginador = request.POST['paginador']
+            if paginador == 'atras':
+                pagina = str(int(pagina) - 20)
+                if int(pagina) < 0:
+                    pagina = str(0)
+            elif paginador == 'adelante':
+                pagina = str(int(pagina) + 20)
+            elif paginador == 'primera':
+                pagina = str(0)
+        except:
+            pass
+        try:
+            estado = request.POST['estado']
+            if estado == 'None':
+                estado = None
+        except:
+            estado = None
+        try:
+            secundario = request.POST['secundarios']
+        except:
+            secundario = 'primario'
+
+        if pedido != "":
+            url2 = IP_SAP + "PurchaseOrders?$orderby=DocDate desc&$select=DocNum,DocEntry,DocDate,DocDueDate,DocTotal&$filter=CardName eq '" \
+                   + empresa + "'and DocNum eq " + pedido + "&$skip=" + pagina
+        elif secundario == 'primario':
+            url2 = IP_SAP + "PurchaseOrders?$orderby=DocDate desc&$select=DocNum,DocEntry,DocDate,DocDueDate,DocTotal&$filter=CardName eq '" \
+                   + empresa + "'and DocumentStatus eq '" + estado + "'&$skip=" + pagina
+        elif estado == None:
+            url2 = IP_SAP + "PurchaseOrders?$orderby=DocDate desc&$select=DocNum,DocEntry,DocDate,DocDueDate,DocTotal&$filter=CardName eq '" \
+                   + empresa + "'and DocDate lt '" + fecha_fin + "' and DocDate gt '" + fecha_inicio + "'&$skip=" + pagina
+        elif estado == 'tYES':
+            url2 = IP_SAP + "PurchaseOrders?$orderby=DocDate desc&$select=DocNum,DocEntry,DocDate,DocDueDate,DocTotal&$filter=CardName eq '" \
+                   + empresa + "'and Cancelled eq '" + estado + "'and DocDate lt '" + fecha_fin + "' and DocDate gt '" + fecha_inicio + "'&$skip=" + pagina
+        elif estado == 'bost_Open' or estado == 'bost_Close':
+            url2 = IP_SAP + "PurchaseOrders?$orderby=DocDate desc&$select=DocNum,DocEntry,DocDate,DocDueDate,DocTotal&$filter=CardName eq '" \
+                   + empresa + "'and DocumentStatus eq '" + estado + "'and DocDate lt '" + fecha_fin + "' and DocDate gt '" + fecha_inicio + "'&$skip=" + pagina
+
+        response = sap_request(url2)
+        response = ast.literal_eval(response.text)
+        response = response['value']
+        condicion_facturar_sin_novedades = Q(peticion__descripcion='Facturar pedido sin novedades')
+        condicion_facturar_con_novedades = Q(peticion__descripcion='Facturar pedido con novedades')
+        condiciones = condicion_facturar_sin_novedades | condicion_facturar_con_novedades
+        dato_lista = []
+        for datos in response:
+            facturas_respondidas = RespuestaPedido.objects.filter(num_pedido=datos['DocNum'],
+                                                                  estado='respondido').filter(condiciones)
+            facturas_respondidas = facturas_respondidas.exists()
+            facturas_no_respondidas = RespuestaPedido.objects.filter(num_pedido=datos['DocNum'],
+                                                                     estado='pendiente').filter(condiciones)
+            facturas_no_respondidas = facturas_no_respondidas.exists()
+            if facturas_respondidas == True:
+                facturas_respondidas = RespuestaPedido.objects.filter(num_pedido=datos['DocNum'],
+                                                                      estado='respondido').filter(condiciones).first()
+                documento_facturas_respondidas = facturas_respondidas.doc_respuesta
+            else:
+                documento_facturas_respondidas = None
+            if facturas_no_respondidas == True:
+                facturas_no_respondidas = 'True'
+            else:
+                facturas_no_respondidas = None
+            fecha_contabilizacion = datetime.strptime(datos['DocDate'], '%Y-%m-%dT%H:%M:%SZ').strftime('%Y-%m-%d')
+            fecha_entrega = datetime.strptime(datos['DocDueDate'], '%Y-%m-%dT%H:%M:%SZ').strftime('%Y-%m-%d')
+            data_prueba = {
+                'dato_interno': datos['DocEntry'],
+                'n_pedido': datos['DocNum'],
+                'fecha_contabilizacion': fecha_contabilizacion,
+                'fecha_entrega': fecha_entrega,
+                'total': format(datos['DocTotal'], '0,.0f'),
+                'documento_facturas_respondidas': documento_facturas_respondidas,
+                'facturas_no_respondidas': facturas_no_respondidas,
+            }
+            dato_lista.append(data_prueba)
+        return render(request, "config_solicitud_pedido_orden.html", {'user': current_user,
+                                                                      'lista_formulas': formulas,
+                                                                      'lista_prueba': dato_lista,
+                                                                      'fecha_inicio': fecha_inicio,
+                                                                      'fecha_fin': fecha_fin,
+                                                                      'estado': estado,
+                                                                      'pedido': pedido,
+                                                                      'permiso_usuario': usuario_datos,
+                                                                      'pagina': pagina,
+                                                                      'pagina_fin': str(int(pagina) + 20),
+                                                                      })
 
 
 
@@ -14695,7 +15226,7 @@ def config_solicitud_pedido_orden_bodegas(request):
             bodega='19'
         else:
             bodega='22'
-	usuario_actual = request.user
+	    usuario_actual = request.user
         if not usuario_actual.is_staff:
             return HttpResponseRedirect('/login/')
 
@@ -14726,6 +15257,7 @@ def config_solicitud_pedido_orden_bodegas(request):
             else:
                 facturas_no_respondidas=None
 
+
             fecha_contabilizacion = datetime.strptime(datos['DocDate'], '%Y%m%d').strftime('%Y-%m-%d')
             fecha_entrega = datetime.strptime(datos['DocDueDate'], '%Y%m%d').strftime('%Y-%m-%d')
             data_prueba = {
@@ -14740,6 +15272,9 @@ def config_solicitud_pedido_orden_bodegas(request):
                 'facturas_no_respondidas':facturas_no_respondidas,
             }
             dato_lista.append(data_prueba)
+
+
+
         return render(request, "config_solicitud_pedido_orden_bodega.html", {'user': current_user,
                                                         'lista_prueba': dato_lista,
                                                         'lista_formulas': formulas,
@@ -14858,7 +15393,6 @@ def config_solicitud_pedido_orden_bodega(request):
         empresa = User.objects.filter(username=nombre).first()
         empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
         empresa = empresa.empresa.nombre
-        empresas_clientes=Empresas.objects.filter(tipo='Cadena')
         pagina=str(0)
         estado='O'
         if usuario_datos.atencion == 5:
@@ -14868,6 +15402,7 @@ def config_solicitud_pedido_orden_bodega(request):
 	usuario_actual = request.user
         if not usuario_actual.is_staff:
             return HttpResponseRedirect('/login/')
+
 
         url2 = IP_SAP + "SQLQueries('Consultasbodegaspedidosven1')/List?estado='" \
                + estado + "'&bodega=" + bodega+ "&$skip=" + pagina
@@ -14897,6 +15432,40 @@ def config_solicitud_pedido_orden_bodega(request):
             else:
                 facturas_no_respondidas=None
 
+            #Validad si existe la empresa
+            codigo_empr = datos['CardCode']
+            factory = RequestFactory()
+            if not Empresas.objects.filter(codigo=codigo_empr).exists():
+                url_empresarios_lista_consultas = IP_SAP + "SQLQueries('EmpresariosListaConsultas')/List?empresario= '" + codigo_empr + "'"
+
+                response_empresarios_lista_consultas = sap_request(url_empresarios_lista_consultas)
+                response_empresarios_lista_consultas = response_empresarios_lista_consultas.text
+                response_empresarios_lista_consultas = response_empresarios_lista_consultas.replace('null', ' " " ')
+                response_empresarios_lista_consultas = ast.literal_eval(response_empresarios_lista_consultas)
+                response_empresarios_lista_consultas = response_empresarios_lista_consultas['value']
+                if response_empresarios_lista_consultas:
+                    for datos_empresarios in response_empresarios_lista_consultas:
+                        tipo = datos_empresarios['CardType']
+                        if tipo == 'S':
+                            tipo = 'Empresario'
+                        else:
+                            tipo = 'Cadena'
+
+                        empresasr = Empresas(
+                            nombre=datos_empresarios['CardName'],
+                            nit=datos_empresarios['LicTradNum'],
+                            telefono=datos_empresarios['Phone1'],
+                            movil=datos_empresarios['Phone1'],
+                            responsable=datos_empresarios['CardName'],
+                            tipo=tipo,
+                            email=datos_empresarios['E_Mail'],
+                            edi=datos_empresarios['U_EAN'],
+                            codigo=datos_empresarios['CardCode'],
+
+                        )
+
+                        empresasr.save()
+
             fecha_contabilizacion = datetime.strptime(datos['DocDate'], '%Y%m%d').strftime('%Y-%m-%d')
             fecha_entrega = datetime.strptime(datos['DocDueDate'], '%Y%m%d').strftime('%Y-%m-%d')
             data_prueba = {
@@ -14912,6 +15481,9 @@ def config_solicitud_pedido_orden_bodega(request):
                 'facturas_no_respondidas':facturas_no_respondidas,
             }
             dato_lista.append(data_prueba)
+
+        pagina_fin = str(int(pagina)+20)
+        empresas_clientes = Empresas.objects.filter(tipo='Cadena')
         return render(request, "config_solicitud_pedido_orden_bodega.html", {'user': current_user,
                                                         'lista_prueba': dato_lista,
                                                         'lista_formulas': formulas,
@@ -14919,7 +15491,7 @@ def config_solicitud_pedido_orden_bodega(request):
                                                         'permiso_usuario': usuario_datos,
                                                         'pagina': pagina,
                                                         'empresas_clientes': empresas_clientes,
-                                                        'pagina_fin': str(int(pagina)+20),
+                                                        'pagina_fin': pagina_fin
                                                         })
     elif request.method == 'POST':
         current_user = request.user
@@ -14932,9 +15504,9 @@ def config_solicitud_pedido_orden_bodega(request):
         fecha_inicio = request.POST['fecha_inicio']
         fecha_fin = request.POST['fecha_fin']
         pagina = request.POST['pagina']
+        estado = request.POST.get('estado', '')
         pedido = request.POST.get('pedido', '')
         cliente = request.POST.get('cliente', '')
-        estado = request.POST.get('estado', '')
         pedido_cliente = request.POST.get('pedido_cliente', '')
         if usuario_datos.atencion == 5:
             bodega='19'
@@ -14959,8 +15531,10 @@ def config_solicitud_pedido_orden_bodega(request):
         if pedido!="":
             url2 = IP_SAP + "SQLQueries('Consultasbodegaspedidos2a')/List?estado='" \
                    + estado + "'&num_pedido='" + pedido + "'&$skip=" + pagina
+
         elif pedido_cliente!="":
             url2 = IP_SAP + "SQLQueries('Consultasbodegaspedidosclientes')/List?num_pedido='" + pedido_cliente + "'&$skip=" + pagina
+
         elif cliente!="":
             url2 = IP_SAP + "SQLQueries('Consultasbodegaspedidos4a')/List?estado='" \
                    + estado + "'&bodega=" + bodega+ "&cliente='" + cliente+ "'&fecha_minima='" + fecha_inicio+ "'&fecha_maxima='" + fecha_fin + "'&$skip=" + pagina
@@ -15124,6 +15698,8 @@ def reporte_otroscanales(request):
         empresa_input = request.GET.get('empresa_input')
         pedido = request.GET.get('pedido')
         estado = request.GET.get('estado')
+        pedido_cliente = request.GET.get('pedido_cliente')
+
         if estado == 'enproceso':
             estado = 'en proceso'
         if not fecha_inicio == '' and not fecha_fin == '':
@@ -15134,6 +15710,8 @@ def reporte_otroscanales(request):
             lista_infoc = lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
         if not estado == '':
             lista_infoc = lista_infoc.filter(num_detalle__num_pedido__estado=estado)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
 
         subtitulo ="Lista_Asignacion_Otros_Canales"
 
@@ -15154,6 +15732,7 @@ def reporte_otroscanales(request):
                    'CLIENTE',
                    'CANTIDADA',
                    'REFERENCIA',
+                   'U_PLU',
                    'DESCRIPCION',
                    'EMPRESAA',
                    'OBSERVACIONES',
@@ -15174,6 +15753,7 @@ def reporte_otroscanales(request):
             num_pedido= str(d.num_detalle.num_pedido.num_pedido),
             cantidad= str(d.cantidad),
             referencia= str(d.num_detalle.referencia),
+            u_plu = str(d.num_detalle.u_plu),
             nombre= str(d.num_detalle.nombre),
             observaciones= str(d.num_detalle.observaciones),
             empresa=str(d.empresa.nombre),
@@ -15183,6 +15763,7 @@ def reporte_otroscanales(request):
                 str(cliente),
                 cantidad,
                 referencia,
+                u_plu,
                 nombre,
                 empresa,
                 observaciones,
@@ -15245,6 +15826,8 @@ def reporte_otroscanales_cliente(request):
                    'FECHA',
                    'HORA',
                    'ESTADO',
+                   'FECHA DE ENTREGA'
+                   'EMPRESARIO ASIGNADO'
                    ]
 
         for col_num in range(len(columns)):
@@ -15259,17 +15842,29 @@ def reporte_otroscanales_cliente(request):
         rows = []
 
         for d in lista_infoc:
+            detalle_pedidos = DetallesPedidosOtrosCanales.objects.filter(num_pedido=d.num_pedido).values("empresa").annotate(total=Count("id"))
+            empresario_asignado = ''
+            for dpedido in detalle_pedidos:
+
+                empresa_asignada_id = dpedido.get('empresa')
+                empresa_asignado_name = Empresas.objects.filter(pk=empresa_asignada_id).first() if empresa_asignada_id else False
+                if len(detalle_pedidos)>1:
+                    empresario_asignado += empresa_asignado_name.nombre + ', ' if empresa_asignado_name else ''
+                else:
+                    empresario_asignado += empresa_asignado_name.nombre  if empresa_asignado_name else ' '
+
             num_pedido= str(d.num_pedido),
             fecha= str(d.fecha),
             hora= str(d.hora),
             estado= str(d.estado),
+            fecha_entrega = str(d.fecha_entrega)
             datos = [(
                 num_pedido,
                 fecha,
                 hora,
                 estado,
-
-
+                fecha_entrega,
+                empresario_asignado
 
             )]
             rows.extend(datos)
@@ -15359,6 +15954,15 @@ def pedido_detalle(request, form_id):
                             else:
                                 break
                     comentarios_iniciales = 'Por favor entregar mercancía en <b style="color: #0b93ff"><strong> bodega SPE Medellin, CLL 10 # 56-06 a más tardar el día ' +str(fecha_ped_ven)+ ' antes de las 2pm </strong></b>Solicitar cita para entrega en Cedi SPE a los números 3104737173, 604 4448481 ext.201-202, 604 4440050 ext.201, ingresospromotora@spe.com.co Empresario si usted entrega directamente a la cadena haga caso omiso de esta información.'
+
+                elif d['WhsCode'] == '28':
+                    fecha_ped_exp = datetime.strptime(d['DocDate'], '%Y%m%d')
+                    fecha_ped_ven = datetime.strptime(d['DocDueDate'], '%Y%m%d')
+                    fecha_ped_exp = fecha_ped_exp.date()
+                    fecha_ped_ven = fecha_ped_ven.date()
+
+                    comentarios_iniciales = 'Entregar en cedi <b style="color: #0b93ff"> Avenida 68 # 9 – 77 </b>  entrada frente a colchones el dorado <strong> (preguntar en portería como llegar a Promotora de Comercio Social)</strong>.<strong> Fecha de entrega en bodega del ' +str(fecha_ped_exp)+ ' al ' +str(fecha_ped_ven) + ' </strong>  Para entregar es necesario agendar la cita a través del <strong>WhatsApp 3203599358 y correo </strong> <b style="color: #0b93ff"><strong>analistalogisticobog@pcsocial.org</strong></b>, las personas que realizan la entrega deben llevar <strong>ARL vigente y botas de seguridad</strong>, la entrega deben hacerla con <strong> remisión y/o orden de compra </strong> para poder hacer recibo.'
+
                 else:
                     comentarios_iniciales = 'No'
         except:
@@ -15702,6 +16306,9 @@ def pedido_detalle_bodega(request, form_id):
             response3 = response3.replace('null', ' " " ')
             response3 = ast.literal_eval(response3)
             response3 = response3['value']
+            peso = d['U_HBT1_PESO_ARTVTA'] if d['U_HBT1_PESO_ARTVTA'] != ' ' else 0
+            volumen = d['U_HBT1_VOL_ART'] if d['U_HBT1_VOL_ART'] != ' ' else 0
+
             direcciones=[]
             for n in response3:
                 empaques_detalles=int(n['CantDestino']) / int(d['SalPackUn'])
@@ -15710,11 +16317,18 @@ def pedido_detalle_bodega(request, form_id):
                     'dependencia': n['U_EAN'],
                     'direccion': n['DirDestino'],
                     'empaques': empaques_detalles,
+                    'peso': peso,
+                    'peso_total': peso * empaques_detalles,
+                    'volumen_total': (volumen * int(d['SalPackUn'])) / 1000000
+
+
                 }
                 direcciones.append(data_direcciones)
 
             empaques_despachados = int(d['Quantity']) / int(d['SalPackUn'])
 
+            volumen_total = (volumen*int(d['SalPackUn']))/1000000 # un metro cubico es igual a 1000000 un mililitro es por esa razon que se encuentra quemado
+            peso_total = peso * empaques_despachados
             data_articulos = {
                 'ean': d['CodeBars'],
                 'descripc': d['Dscription'],
@@ -15725,6 +16339,11 @@ def pedido_detalle_bodega(request, form_id):
                 'total_neto': d['LineTotal'],
                 'emp_desp': empaques_despachados,
                 'direcciones': direcciones,
+                'volumen':volumen,
+                'vol_tot':volumen_total,
+                'peso':peso,
+                'peso_tot':peso_total
+                
             }
             articulos.append(data_articulos)
 
@@ -15757,7 +16376,10 @@ def pedido_detalle_bodega(request, form_id):
         e_despachados = request.POST.getlist('e_despachados[]')
         dependencia = request.POST.getlist('dependencia[]')
         direccion = request.POST.getlist('direccion[]')
+        peso_total = request.POST.getlist('total_peso[]')
+        volumen_total = request.POST.getlist('total_volumen[]')
         check = request.POST.getlist('check[]')
+
 
         lista_tamano = len(ean)
         tipo_empaque = request.POST['tipo_empaque']
@@ -15789,6 +16411,8 @@ def pedido_detalle_bodega(request, form_id):
                         plu=plu[i],
                         tota_bruto=tota_bruto[i],
                         total_neto=total_neto[i],
+                        peso_total = peso_total[i],
+                        volumen_total =volumen_total[i],
                         orden_id=orden_venta.pk,
                     )
                     pedidonovedad.save()
@@ -15798,7 +16422,6 @@ def pedido_detalle_bodega(request, form_id):
             for i in range(lista_tamano):
                 if ean[i] in check:
                     pedidonovedad = DetalleOrdenVenta(
-
                         ean=ean[i],
                         descripcion=descripcion[i],
                         u_pedidas=u_pedidas[i],
@@ -15808,6 +16431,8 @@ def pedido_detalle_bodega(request, form_id):
                         plu=plu[i],
                         tota_bruto=tota_bruto[i],
                         total_neto=total_neto[i],
+                        peso_total=peso_total[i],
+                        volumen_total=volumen_total[i],
                         orden_id=orden_venta.pk,
                     )
                     pedidonovedad.save()
@@ -15837,9 +16462,13 @@ def pedido_problema_detalle_bodegas(request, form_id):
         if not usuario_actual.is_staff:
             return HttpResponseRedirect('/login/')
         current_user = request.user
+        #usuario_datos = Usuarios_datos.objects.filter(usuario_id=600).first()
         usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
         orden_venta= OrdenVenta.objects.filter(entry=form_id)
         titulos= OrdenVenta.objects.filter(entry=form_id).first()
+        for venta in orden_venta.values():
+            a = 3
+            b = venta['doc_edi']
 
 
 
@@ -15907,27 +16536,19 @@ def pedido_problema_detalle_bodegas(request, form_id):
             GLNCliente = datos['U_EAN']
             NumeroOrden = datos['NumAtCard']
             if validador:
-                edi_data = "UNB+UNOA:2+7701081000011+" + datos['U_EAN'] + "+" + fecha + ":" + hora + '+PCS' + str(
-                    consuc_edi) + "+PASSWORD+DESADV" \
-                                  "\nUNH+1+DESADV:D:96A:UN:EAN005\nBGM+YB1+" + str(consuc_edi) + "+9\nDTM+137:" \
+                edi_data = "UNB+UNOA:2+7701081000011+" + datos['U_EAN'] + "+" + fecha + ":" + hora + '+PCS' + str(consuc_edi) + "+PASSWORD+DESADV" \
+                            "\nUNH+1+DESADV:D:96A:UN:EAN005\nBGM+YB1+" + str(consuc_edi) + "+9\nDTM+137:" \
                            + fecha_minima + "0000:203\nDTM+11:" + fecha_actual + "0000:203\nDTM+17:" + fechas_maxima + "0000:203\n" \
-                                                                                                                       "RFF+ON:" + \
-                           datos['NumAtCard'] + "\nRFF+IV:" + str(factura) + "\nNAD+DP+" + datos[
-                               'EanTienda'] + "::9\nRFF+VA:" + datos['LicTradNum'][:-2] + "\nNAD+BY+" + datos[
-                               'U_EAN'] + "::9\n" \
-                                          "RFF+VA:" + datos['LicTradNum'][
-                                                      :-2] + "\nNAD+SU+7701081000011::9\nRFF+VA:890985438\nNAD+CA+7701081000011::9\n"
+                           "RFF+ON:" + \
+                           datos['NumAtCard'] + "\nRFF+IV:" + str(factura) + "\nNAD+DP+" + datos['EanTienda'] + "::9\nRFF+VA:" + datos['LicTradNum'][:-2] + "\nNAD+BY+" + datos['U_EAN'] + "::9\n" \
+                                "RFF+VA:" + datos['LicTradNum'][:-2] + "\nNAD+SU+7701081000011::9\nRFF+VA:890985438\nNAD+CA+7701081000011::9\n" + "CPS+2+1\nPAC+" + dato_cambiante_cantidad_cajas + "++BX"
             else:
-                edi_data = "UNB+UNOA:2+7701081000011+" + datos['U_EAN'] + "+" + fecha + ":" + hora + '+PCS' + str(
-                    consuc_edi) + "+PASSWORD+DESADV" \
-                                  "\nUNH+1+DESADV:D:96A:UN:EAN005\nBGM+351+" + str(consuc_edi) + "+9\nDTM+137:" \
+                edi_data = "UNB+UNOA:2+7701081000011+" + datos['U_EAN'] + "+" + fecha + ":" + hora + '+PCS' + str(consuc_edi) + "+PASSWORD+DESADV" \
+                            "\nUNH+1+DESADV:D:96A:UN:EAN005\nBGM+351+" + str(consuc_edi) + "+9\nDTM+137:" \
                            + fecha_minima + "0000:203\nDTM+11:" + fecha_actual + "0000:203\nDTM+17:" + fechas_maxima + "0000:203\n" \
-                                                                                                                       "RFF+ON:" + \
-                           datos['NumAtCard'] + "\nRFF+IV:" + str(factura) + "\nNAD+DP+" + datos[
-                               'EanTienda'] + "::9\nRFF+VA:" + datos['LicTradNum'][:-2] + "\nNAD+BY+" + datos[
-                               'U_EAN'] + "::9\n" \
-                                          "RFF+VA:" + datos['LicTradNum'][
-                                                      :-2] + "\nNAD+SU+7701081000011::9\nRFF+VA:890985438\nNAD+CA+7701081000011::9\n" \
+                           "RFF+ON:" + \
+                           datos['NumAtCard'] + "\nRFF+IV:" + str(factura) + "\nNAD+DP+" + datos['EanTienda'] + "::9\nRFF+VA:" + datos['LicTradNum'][:-2] + "\nNAD+BY+" + datos['U_EAN'] + "::9\n" \
+                                "RFF+VA:" + datos['LicTradNum'][:-2] + "\nNAD+SU+7701081000011::9\nRFF+VA:890985438\nNAD+CA+7701081000011::9\n" \
                                                              "TDT+20++30+31++++:::123456\nEQD+BX\nCPS+1\nPAC+" + dato_cambiante_cantidad_cajas + "++BX\nCPS+2+1\nPAC+" + dato_cambiante_cantidad_cajas + "++BX"
         contador = 0
 
@@ -15946,14 +16567,12 @@ def pedido_problema_detalle_bodegas(request, form_id):
 
                 cantidad_embalada = cantidad_embalada + int(detallepedido.empaques_despachado)
 
-                edi_complement = "\nLOC+7+"+detallepedido.dependencia+"::9\nQTY+12:"+str(detallepedido.unidades_despachar)+":NAR"
+                edi_complement = "\nLOC+7+"+detallepedido.dependencia+"::9\nQTY+12:"+str(detallepedido.unidades_despachar)+":NAR" + "\nMEA+PD+AAA+KGM:"  + str(detallepedido.peso_total) + "\nMEA+PD+ABJ+MTQ:" + str(detallepedido.volumen_total)
                 edi_data = edi_data + edi_complement
             else:
                 cantidad_embalada = cantidad_embalada + int(detallepedido.empaques_despachado)
                 contador = contador + 1
-                edi_complement = "\nLIN+" + str(contador) + "++" + detallepedido.ean + ":EN" \
-                                                                                               "\nQTY+12:" + str(
-                    detallepedido.unidades_despachar) + ":NAR"
+                edi_complement = "\nLIN+" + str(contador) + "++" + detallepedido.ean + ":EN" + "\nQTY+12:" + str(detallepedido.unidades_despachar) + ":NAR" + "\nMEA+PD+AAA+KGM:"  + str(detallepedido.peso_total) + "\nMEA+PD+ABJ+MTQ:" + str(detallepedido.volumen_total)
                 edi_data = edi_data + edi_complement
 
         edi_final = "\nCNT+2:2"
@@ -15985,8 +16604,7 @@ def pedido_problema_detalle_bodegas(request, form_id):
         OrdenVenta.objects.filter(id=problema).update(factura=factura, estado='respondido',
                                                                doc_respuesta=ruta_documento, doc_edi=uploaded_file_url)
 
-        messages.add_message(request, messages.INFO,
-                             'Se ha realizado el documento edi para el pedido ' + str(pedido_pk) + ' satisfactoriamente.')
+        messages.add_message(request, messages.INFO, 'Se ha realizado el documento edi para el pedido ' + str(pedido_pk) + ' satisfactoriamente.')
 
 
         return HttpResponseRedirect('/configuracion/solicitud_pedido_orden/bodegas/problema/' + form_id + '/')
@@ -16030,7 +16648,7 @@ def pedido_problema_detalle(request, form_id):
             problemas = RespuestaPedido.objects.filter(entry_pedido=form_id,peticion__area_id=persona.area_id)
             listaprueba=list(chain(listaprueba,problemas))
         problemas=listaprueba
-        
+
     dato_lista = []
     for datos in problemas:
         if datos.peticion.descripcion=='No despachare pedido' or datos.peticion.descripcion=='Suspender producto':
@@ -16052,7 +16670,7 @@ def pedido_problema_detalle(request, form_id):
             'doc_respuesta': datos.doc_respuesta,
         }
         dato_lista.append(data_prueba)
-    
+
     return render(request, "pedido_problemas_detalle.html", {"form_id": form_id,
                                                    "problemas": dato_lista,
                                                     'permiso_usuario': usuario_datos,
@@ -16248,10 +16866,15 @@ def config_solicitud_catalogo_productos(request):
         response = response['value']
         dato_lista = []
         for datos in response:
+            url3 = IP_SAP + "SQLQueries('ConsultasInventariosStockPSC')/List?numProducto='" + datos['ItemCode'] + "'"
+            response3 = sap_request(url3)
+            response3 = ast.literal_eval(response3.text)
+            response3 = response3['value']
             data_prueba = {
                 'n_producto': datos['ItemCode'],
                 'nombre': datos['ItemName'],
                 'stock': datos['OnHand'],
+                'stock_SPE': response3[0]['Stock_PSC'] if response3 else '0',
             }
             dato_lista.append(data_prueba)
         return render(request, "config_solicitud_catalogo_productos.html", {'user': current_user,
@@ -16291,10 +16914,12 @@ def catalogo_productos_detalle(request, form_id):
             response3 = response3['value']
             response3 = response3[0]
             response3 = response3['WarehouseName']
+            stock_spe = d['U_PCS_InvSPE'] if d['U_PCS_InvSPE'] is not None else '0'
             data_articulos = {
                 'codigo': d['WarehouseCode'],
                 'nombre': response3,
                 'stock': d['InStock'],
+                'stock_SPE': stock_spe,
                 'compremetido': d['Committed'],
                 'pedido': d['Ordered'],
                 'costo': d['StandardAveragePrice'],
@@ -16303,6 +16928,10 @@ def catalogo_productos_detalle(request, form_id):
 
     dato_lista = []
     for datos in response:
+        url5 = IP_SAP + "SQLQueries('ConsultasInventariosStockPSC')/List?numProducto='" + datos['ItemCode'] + "'"
+        response5 = sap_request(url5)
+        response5 = ast.literal_eval(response5.text)
+        response5 = response5['value']
         data_prueba = {
             'n_producto': datos['ItemCode'],
             'nombre': datos['ItemName'],
@@ -16312,6 +16941,7 @@ def catalogo_productos_detalle(request, form_id):
             'art_por_und': datos['SalesItemsPerUnit'],
             'stock': datos['QuantityOnStock'],
             'almacenes':almacenes,
+            'stock_SPE': response5[0]['Stock_PSC'] if response5 else '0'
 
         }
         dato_lista.append(data_prueba)
@@ -17576,7 +18206,7 @@ def config_solicitud_comprobante_egreso(request):
 
 
         url2 = IP_SAP + "VendorPayments?$select=DocNum,DocEntry,DocDate,DueDate,TransferSum&$filter=CardCode eq '" \
-               + codigo_sistema + "'and DocDate lt '"+ fecha_fin + "' and DocDate gt '"+ fecha_inicio +"'"
+               + codigo_sistema + "'and DocDate lt '"+ fecha_fin + "' and DocDate gt '"+ fecha_inicio +"'" + "and Cancelled eq 'tNO'"
 
         response = sap_request(url2)
         response = ast.literal_eval(response.text)
@@ -18056,7 +18686,8 @@ def estado_cuenta_detalle(request, form_id):
                 }
             dato_lista.append(data_prueba)
         if check=='no':
-            url3 = IP_SAP + "SQLQueries('Pruebas6')/List?ShortName='"+form_id+"'&FechaInicial='"+fecha_inicio+"'&FechaFinal='"+fecha_fin+"'&$skip="+pagina
+            #url3 = IP_SAP + "SQLQueries('Pruebas6')/List?ShortName='"+form_id+"'&FechaInicial='"+fecha_inicio+"'&FechaFinal='"+fecha_fin+"'&$skip="+pagina
+            url3 = IP_SAP + "SQLQueries('estado_cuenta_pago_4')/List?ShortName='"+form_id+"'&FechaInicial='"+fecha_inicio+"'&FechaFinal='"+fecha_fin+"'&$skip="+pagina
         elif check=='si':
             url3 = IP_SAP + "SQLQueries('EstadosCuentasnoreconc3')/List?ShortName='" + form_id + "'&FechaInicial='" + fecha_inicio + "'&FechaFinal='" + fecha_fin + "'&$skip=" + pagina
         response2 = sap_request(url3)
@@ -18122,12 +18753,12 @@ def reporte_estado_cuenta(request):
         form_id = request.GET.get('form_id')
 
         if check == 'no':
-            url3 = IP_SAP + "SQLQueries('Pruebas6')/List?ShortName='" + form_id + "'&FechaInicial='" + fecha_inicio + "'&FechaFinal='" + fecha_fin + "'"
+            #url3 = IP_SAP + "SQLQueries('Pruebas6')/List?ShortName='" + form_id + "'&FechaInicial='" + fecha_inicio + "'&FechaFinal='" + fecha_fin + "'"
+            url3 = IP_SAP + "SQLQueries('estado_cuenta_pago_4')/List?ShortName='" + form_id + "'&FechaInicial='" + fecha_inicio + "'&FechaFinal='" + fecha_fin + "'"
         elif check == 'si':
             url3 = IP_SAP + "SQLQueries('EstadosCuentasnoreconc3')/List?ShortName='" + form_id + "'&FechaInicial='" + fecha_inicio + "'&FechaFinal='" + fecha_fin + "'"
         headers = {
             'Prefer': 'odata.maxpagesize=9999',
-            'Cookie': 'B1SESSION=' + respuesta['SessionId']
         }
         response2 = sap_request(url3)
         response2 = json.loads(response2.text)
@@ -18509,10 +19140,6 @@ def reporte_comprobante_detalle(request):
         wb.save(response)
         return response
 
-
-
-
-
 def tarea_correo_pedido_tres():
 
     try:
@@ -18571,3 +19198,1462 @@ def tarea_correo_pedido_tres():
             pedido='No Corresponde',
         )
         errores.save()
+
+# Historial de Recepción
+def config_historial_recepcion(request):
+
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+        empresas=Empresas.objects.filter(tipo='Empresario')
+
+
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+        return render(request, "config_historial_recepcion.html", {'user': current_user,
+                                                        'usuarios': usuarios,
+                                                        'permiso_usuario': usuario_datos,
+                                                        'empresas': empresas,
+                                                        })
+    else:
+        pass
+def config_historial_recepcion_solicitud(request, ):
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        #lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+        lista_infoc = HistorialRecepcion.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio')
+        fecha_fin = request.GET.get('fecha_fin')
+        empresa_input = request.GET.get('empresa_input')
+        pedido = request.GET.get('pedido')
+        estado = request.GET.get('estado')
+        codigo = request.GET.get('codigo')
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+        
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(asignacion__num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(asignacion__num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__u_plu=u_plu)
+        if not codigo == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa__codigo=codigo)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+        lista_infoc = lista_infoc.order_by('-fecha','-pk')
+        cuenta = lista_infoc.count()
+        paginador = Paginator(lista_infoc, PAGINADOR)
+        pagina = request.GET.get('page')
+
+        try:
+            infos = paginador.page(pagina)
+        except PageNotAnInteger:
+            # si la pagina no es un entero
+            infos = paginador.page(1)
+            pagina = 1
+        except EmptyPage:
+            # si la pagina excede la cantidad total
+            infos = paginador.page(paginador.num_pages)
+            pagina = paginador.num_pages
+
+        # crear objeto json por  cada pareja
+        infos_dict = []
+
+        for info in infos:
+            fecha=info.fecha
+            if fecha == None:
+                fecha =''
+
+            info_dict = {
+                'identificador': info.pk,
+                'num_pedido': info.asignacion.num_detalle.num_pedido.num_pedido,
+                'cantidadpedido': info.asignacion.cantidad,
+                'cantidadrecibida': info.cantidad_recibida,
+                'cantidadrecibidaant': info.cantidad_recibida_acumulada,
+                'cantidadtotales': (info.cantidad_recibida + info.cantidad_recibida_acumulada),
+                'cantidadfacturadas': info.cantidad_facturada_acumulada,
+                'codigo': info.asignacion.empresa.codigo,
+                'fecha': fecha,
+                'referencia': info.asignacion.num_detalle.referencia,
+                'u_plu': info.asignacion.num_detalle.u_plu,
+                'nombre': info.asignacion.num_detalle.nombre,
+                'observaciones': info.descripcion,
+                'empresa':info.asignacion.empresa.nombre,
+                'cliente':info.asignacion.num_detalle.num_pedido.empresa.nombre
+
+            }
+            infos_dict.append(info_dict)
+        # ejemplo  usando  list comprehensions
+        response_dict = {
+            'pagina': pagina,
+            'total_items': cuenta,
+            'datos': infos_dict
+        }
+
+        return JsonResponse(response_dict)
+def config_historial_recepcion_borrar(request, id):
+    try:
+        if request.method == 'GET':
+
+            historial_recepcion = HistorialRecepcion.objects.get(pk=id)
+            asignacion = historial_recepcion.asignacion if historial_recepcion else False
+            cantidadrecibido = asignacion.cantidadrecibo - historial_recepcion.cantidad_recibida
+
+            if cantidadrecibido >= asignacion.cantidadfacturada :
+                asignacion.cantidadrecibo = cantidadrecibido
+                asignacion.save()
+                historial_recepcion.delete()
+
+                messages.add_message(request, messages.SUCCESS,
+                                     'Se ha borrado el historial de recepción satisfactoriamente')
+
+                return HttpResponseRedirect('/configuracion/historial_recepcion/')
+
+            else:
+
+                messages.add_message(request, messages.WARNING,
+                                     'La eliminación del registro. No puede ser completada debido a que ya ha sido incluido en un proceso de facturación.')
+                return HttpResponseRedirect('/configuracion/historial_recepcion/')
+
+
+    except :
+        messages.add_message(request, messages.WARNING,
+                             'Ups, ocurrió un problema y no fue posible eliminar el registro.' )
+
+        return HttpResponseRedirect('/configuracion/historial_recepcion/')
+def config_historial_recepcion_excel(request):
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa = empresa.empresa.id
+
+        lista_infoc = HistorialRecepcion.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio')
+        fecha_fin = request.GET.get('fecha_fin')
+        empresa_input = request.GET.get('empresa_input')
+        pedido = request.GET.get('pedido')
+        estado = request.GET.get('estado')
+        codigo = request.GET.get('codigo')
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if estado == 'enproceso':
+            estado = 'en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__u_plu=u_plu)
+        if not codigo == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa__codigo=codigo)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+        lista_infoc = lista_infoc.order_by('-fecha', '-pk')
+
+        subtitulo ="Historial_Recepcion_pedidos"
+
+        response = HttpResponse(content_type='application/ms-excel')
+        response['Content-Disposition'] = 'attachment; filename="LISTA_HISTORIAL_RECEPCION_PEDIDOS.xls"'
+
+        wb = xlwt.Workbook(encoding='utf-8')
+        ws = wb.add_sheet(subtitulo)
+
+
+        # Sheet header, first row
+        row_num = 0
+
+        font_style = xlwt.XFStyle()
+        font_style.font.bold = True
+
+        columns = ['PEDIDO',
+                   'CLIENTE',
+                   'PED',
+                   'REC',
+                   'REC ANT',
+                   'REC TOTAL',
+                   'FACT',
+                   'U_PLU',
+                   'REFERENCIA',
+                   'DESCRIPCION',
+                   'EMPRESA',
+                   ]
+
+        for col_num in range(len(columns)):
+            cwidth = ws.col(col_num).width
+            if (len(columns[col_num]) * 367) > cwidth:
+                ws.col(col_num).width = (len(columns) * 367)
+            ws.write(row_num, col_num, columns[col_num], font_style)
+
+        # Sheet body, remaining rows
+        font_style = xlwt.XFStyle()
+
+        rows = []
+
+        for info in lista_infoc:
+            num_pedido = info.asignacion.num_detalle.num_pedido.num_pedido
+            cantidadpedido = info.asignacion.cantidad
+            cantidadrecibida = info.cantidad_recibida
+            cantidadrecibidaant = info.cantidad_recibida_acumulada
+            cantidadtotales = (info.cantidad_recibida + info.cantidad_recibida_acumulada)
+            cantidadfacturadas = info.cantidad_facturada_acumulada
+            codigo = info.asignacion.empresa.codigo
+            fecha = info.fecha
+            referencia = info.asignacion.num_detalle.referencia
+            u_plu = info.asignacion.num_detalle.u_plu
+            nombre = info.asignacion.num_detalle.nombre
+            observaciones = info.descripcion
+            empresa = info.asignacion.empresa.nombre
+            cliente = info.asignacion.num_detalle.num_pedido.empresa.nombre
+            datos = [(
+                num_pedido,
+                str(cliente),
+                cantidadpedido,
+                cantidadrecibida,
+                cantidadrecibidaant,
+                cantidadtotales,
+                cantidadfacturadas,
+                u_plu,
+                referencia,
+                nombre,
+                empresa
+            )]
+            rows.extend(datos)
+
+        for row in rows:
+            row_num += 1
+            for col_num in range(len(row)):
+                ws.write(row_num, col_num, row[col_num], font_style)
+
+        wb.save(response)
+        return response
+
+# Historial de Facturación
+def config_historial_facturacion(request):
+
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+        empresas=Empresas.objects.filter(tipo='Empresario')
+
+
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+        return render(request, "config_historial_facturacion.html", {'user': current_user,
+                                                        'usuarios': usuarios,
+                                                        'permiso_usuario': usuario_datos,
+                                                        'empresas': empresas,
+                                                        })
+    else:
+        pass
+def config_historial_facturacion_solicitud(request, ):
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        lista_infoc = HistorialFacturacion.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio')
+        fecha_fin = request.GET.get('fecha_fin')
+        empresa_input = request.GET.get('empresa_input')
+        pedido = request.GET.get('pedido')
+        estado = request.GET.get('estado')
+        codigo = request.GET.get('codigo')
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(asignacion__num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(asignacion__num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__u_plu=u_plu)
+        if not codigo == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa__codigo=codigo)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+        lista_infoc = lista_infoc.order_by('-fecha', '-pk')
+        cuenta = lista_infoc.count()
+        paginador = Paginator(lista_infoc, PAGINADOR)
+        pagina = request.GET.get('page')
+
+        try:
+            infos = paginador.page(pagina)
+        except PageNotAnInteger:
+            # si la pagina no es un entero
+            infos = paginador.page(1)
+            pagina = 1
+        except EmptyPage:
+            # si la pagina excede la cantidad total
+            infos = paginador.page(paginador.num_pages)
+            pagina = paginador.num_pages
+
+        # crear objeto json por  cada pareja
+        infos_dict = []
+
+        for info in infos:
+            fecha=info.fecha
+            if fecha == None:
+                fecha =''
+
+            info_dict = {
+                'identificador': info.pk,
+                'num_pedido': info.asignacion.num_detalle.num_pedido.num_pedido,
+                'cantidadpedido': info.asignacion.cantidad,
+                'cantidadfacturada': info.cantidad_facturada,
+                'cantidadfacturadaant': info.cantidad_pendiente_facturar,
+                'cantidadfacturadatotal': info.asignacion.cantidad - info.cantidad_pendiente_facturar,
+                'cantidadrecibida': info.cantidad_recibidas,
+                'codigo': info.asignacion.empresa.codigo,
+                'fecha': fecha,
+                'referencia': info.asignacion.num_detalle.referencia,
+                'u_plu': info.asignacion.num_detalle.u_plu,
+                'nombre': info.asignacion.num_detalle.nombre,
+                'empresa':info.asignacion.empresa.nombre,
+                'cliente':info.asignacion.num_detalle.num_pedido.empresa.nombre
+
+            }
+            infos_dict.append(info_dict)
+        # ejemplo  usando  list comprehensions
+        response_dict = {
+            'pagina': pagina,
+            'total_items': cuenta,
+            'datos': infos_dict
+        }
+
+        return JsonResponse(response_dict)
+def config_historial_facturacion_borrar(request, id):
+    try:
+        if request.method == 'GET':
+
+            historial_facturacion = HistorialFacturacion.objects.get(pk=id)
+            asignacion = historial_facturacion.asignacion if historial_facturacion else False
+            cantidadfacturada = asignacion.cantidadfacturada - historial_facturacion.cantidad_facturada
+
+            asignacion.cantidadfacturada = cantidadfacturada
+            asignacion.save()
+            historial_facturacion.delete()
+
+            messages.add_message(request, messages.SUCCESS, 'Se ha borrado el historial de facturación satisfactoriamente')
+            return HttpResponseRedirect('/configuracion/historial_facturacion/')
+
+
+
+
+    except :
+        messages.add_message(request, messages.WARNING,
+                             'Ups, ocurrió un problema y no fue posible eliminar el registro.' )
+
+        return HttpResponseRedirect('/configuracion/historial_facturacion/')
+def config_historial_facturacion_excel(request):
+    if request.method == 'GET':
+
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        lista_infoc = HistorialFacturacion.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio')
+        fecha_fin = request.GET.get('fecha_fin')
+        empresa_input = request.GET.get('empresa_input')
+        pedido = request.GET.get('pedido')
+        estado = request.GET.get('estado')
+        codigo = request.GET.get('codigo')
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(asignacion__num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(asignacion__num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__u_plu=u_plu)
+        if not codigo == '':
+            lista_infoc = lista_infoc.filter(asignacion__empresa__codigo=codigo)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(asignacion__num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+        lista_infoc = lista_infoc.order_by('-fecha', '-pk')
+
+        subtitulo = "Historial_Facturacion_pedidos"
+
+        response = HttpResponse(content_type='application/ms-excel')
+        response['Content-Disposition'] = 'attachment; filename="LISTA_HISTORIAL_FACTURACION_PEDIDOS.xls"'
+
+        wb = xlwt.Workbook(encoding='utf-8')
+        ws = wb.add_sheet(subtitulo)
+
+        # Sheet header, first row
+        row_num = 0
+
+        font_style = xlwt.XFStyle()
+        font_style.font.bold = True
+
+        columns = ['PEDIDO',
+                   'PEDIDO_CLIENTE',
+                   'CLIENTE',
+                   'PED',
+                   'REC',
+                   'FAC',
+                   'FAC PEN',
+                   'FAC TOT',
+                   'U_PLU',
+                   'REFERENCIA',
+                   'DESCRIPCION',
+                   'EMPRESA',
+                   ]
+
+        for col_num in range(len(columns)):
+            cwidth = ws.col(col_num).width
+            if (len(columns[col_num]) * 367) > cwidth:
+                ws.col(col_num).width = (len(columns) * 367)
+            ws.write(row_num, col_num, columns[col_num], font_style)
+
+        # Sheet body, remaining rows
+        font_style = xlwt.XFStyle()
+
+        rows = []
+
+        for info in lista_infoc:
+            fecha = info.fecha
+            if fecha == None:
+                fecha = ''
+            num_pedido = info.asignacion.num_detalle.num_pedido.num_pedido
+            cantidadpedido = info.asignacion.cantidad
+            cantidadfacturada = info.cantidad_facturada
+            cantidadfacturadaant = info.cantidad_pendiente_facturar
+            cantidadfacturadatotal = info.asignacion.cantidad - info.cantidad_pendiente_facturar
+            cantidadrecibida = info.cantidad_recibidas
+            codigo = info.asignacion.empresa.codigo
+            referencia = info.asignacion.num_detalle.referencia,
+            u_plu = info.asignacion.num_detalle.u_plu,
+            nombre = info.asignacion.num_detalle.nombre,
+            empresa = info.asignacion.empresa.nombre,
+            cliente = info.asignacion.num_detalle.num_pedido.empresa.nombre
+            pedido_cliente = info.asignacion.num_detalle.num_pedido.numero_pedido_cliente
+
+            datos = [(
+                num_pedido,
+                pedido_cliente,
+                str(cliente),
+                cantidadpedido,
+                cantidadrecibida,
+                cantidadfacturada,
+                cantidadfacturadaant,
+                cantidadfacturadatotal,
+                u_plu,
+                referencia,
+                nombre,
+                empresa
+            )]
+            rows.extend(datos)
+
+        for row in rows:
+            row_num += 1
+            for col_num in range(len(row)):
+                ws.write(row_num, col_num, row[col_num], font_style)
+
+        wb.save(response)
+        return response
+
+
+#Colsulta o Seguimiento de Recepcion
+def config_consulta_recepcion(request):
+
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+        empresas=Empresas.objects.filter(tipo='Empresario')
+
+
+
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+        return render(request, "config_consulta_recepcion.html", {'user': current_user,
+                                                        'usuarios': usuarios,
+                                                        'permiso_usuario': usuario_datos,
+                                                        'empresas': empresas,
+                                                        })
+    else:
+        pass
+def informacion_pedidos_otros_canales_consulta_recepcion(request, ):
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio') or ''
+        fecha_fin = request.GET.get('fecha_fin') or ''
+        empresa_input = request.GET.get('empresa_input') or ''
+        pedido = request.GET.get('pedido') or ''
+        estado = request.GET.get('estado') or ''
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+
+        cuenta = lista_infoc.count()
+        paginador = Paginator(lista_infoc, PAGINADOR)
+        pagina = request.GET.get('page')
+
+        try:
+            infos = paginador.page(pagina)
+        except PageNotAnInteger:
+            # si la pagina no es un entero
+            infos = paginador.page(1)
+            pagina = 1
+        except EmptyPage:
+            # si la pagina excede la cantidad total
+            infos = paginador.page(paginador.num_pages)
+            pagina = paginador.num_pages
+
+        # crear objeto json por  cada pareja
+        infos_dict = []
+
+        for info in infos:
+            try:
+                imagenes= ImagenesOtrosCanales.objects.filter(referencia=info.num_detalle.referencia).first()
+                imagenes= imagenes.imagen
+            except:
+                imagenes=''
+
+            fecha=info.fecha
+            if fecha == None:
+                fecha =''
+            cantidad_real=info.cantidad-info.cantidadrecibo
+            info_dict = {
+
+                'num_pedido': info.num_detalle.num_pedido.num_pedido,
+                'cantidad': cantidad_real,
+                'cantidadped': info.cantidad,
+                'cantidadrecibo': info.cantidadrecibo,
+                'cantidadfacturada':info.cantidadfacturada,
+                'pk': info.pk,
+                'codigo': info.empresa.codigo,
+                'fecha': fecha,
+                'u_plu': info.num_detalle.u_plu,
+                'referencia': info.num_detalle.referencia,
+                'nombre': info.num_detalle.nombre,
+                'observaciones': info.num_detalle.observaciones,
+                'empresa':info.empresa.nombre,
+                'cliente':info.num_detalle.num_pedido.empresa.nombre
+
+            }
+            infos_dict.append(info_dict)
+        # ejemplo  usando  list comprehensions
+        response_dict = {
+            'pagina': pagina,
+            'total_items': cuenta,
+            'datos': infos_dict
+        }
+
+        return JsonResponse(response_dict)
+def consulta_recepcion_detalle(request, asignacion_id):
+
+
+    asignacion_pedido = AsignacionPedidosOtrosCanales.objects.get(pk=asignacion_id)
+    historial_recepcion = HistorialRecepcion.objects.filter(asignacion=asignacion_id)
+    historial_recepcion = historial_recepcion.order_by('-fecha', '-pk')
+
+    current_user = request.user
+    usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+    usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+
+
+
+    num_pedido = asignacion_pedido.num_detalle.num_pedido.num_pedido,
+    return render(request, "consulta_recepcion_detalle.html", {
+        'usuarios': usuarios,
+        'permiso_usuario': usuario_datos,
+        "asignacion_id": asignacion_id,
+        'asignacion_pedido': asignacion_pedido,
+        'lista_historial_recepcion': historial_recepcion,
+    })
+def reporte_consulta_recepcion(request):
+
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa = empresa.empresa.id
+
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio')
+        fecha_fin = request.GET.get('fecha_fin')
+        empresa_input = request.GET.get('empresa_input')
+        pedido = request.GET.get('pedido')
+        estado = request.GET.get('estado')
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+        subtitulo ="Lista_Asignacion_Otros_Canales"
+
+        response = HttpResponse(content_type='application/ms-excel')
+        response['Content-Disposition'] = 'attachment; filename="LISTA_RECEPCION_OTROS_CANALES.xls"'
+
+        wb = xlwt.Workbook(encoding='utf-8')
+        ws = wb.add_sheet(subtitulo)
+
+
+        # Sheet header, first row
+        row_num = 0
+
+        font_style = xlwt.XFStyle()
+        font_style.font.bold = True
+        font_style.num_format_str = 'dd/mm/yyyy'
+
+        # Fondo azul
+        pattern = xlwt.Pattern()
+        pattern.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern.pattern_fore_colour = 44  # xlwt.Style.colour_map['blue']
+        font_style.pattern = pattern
+
+        # Alineación centrada
+        alignment = xlwt.Alignment()
+        alignment.horz = xlwt.Alignment.HORZ_CENTER
+        alignment.vert = xlwt.Alignment.VERT_CENTER
+        font_style.alignment = alignment
+
+        # Bordes
+        borders = xlwt.Borders()
+        borders.left = xlwt.Borders.THIN
+        borders.right = xlwt.Borders.THIN
+        borders.top = xlwt.Borders.THIN
+        borders.bottom = xlwt.Borders.THIN
+        font_style.borders = borders
+
+        # ======================
+        # ESTILO FILA GRIS
+        # ======================
+        gris_style = xlwt.XFStyle()
+
+        pattern_gris = xlwt.Pattern()
+        pattern_gris.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern_gris.pattern_fore_colour = xlwt.Style.colour_map['gray25']
+        gris_style.pattern = pattern_gris
+
+        # Bordes
+        borders = xlwt.Borders()
+        borders.left = xlwt.Borders.THIN
+        borders.right = xlwt.Borders.THIN
+        borders.top = xlwt.Borders.THIN
+        borders.bottom = xlwt.Borders.THIN
+        gris_style.borders = borders
+
+        # ======================
+        # ESTILO FILA BLANCA
+        # ======================
+        blanco_style = xlwt.XFStyle()
+
+        pattern_blanco = xlwt.Pattern()
+        pattern_blanco.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern_blanco.pattern_fore_colour = xlwt.Style.colour_map['white']
+        blanco_style.pattern = pattern_blanco
+
+        blanco_style.borders = borders
+        #blanco_style.num_format_str = 'dd/mm/yyyy'
+
+        columns = [
+            'Cliente',
+            'Nombre Artesano',
+            'Código Artesano',
+            'Referencia',
+            'U_plu',
+            'Descripción Artículo',
+            'Número Asignación',
+            'Pedido',
+            'Fecha Pedido',
+            'Cantidad Pedidas',
+            'Cantidad Pendientes',
+            'Cantidad Recibida',
+            'Fecha Recibida',
+
+        ]
+
+        for col_num in range(len(columns)):
+            cwidth = ws.col(col_num).width
+            if (len(columns[col_num]) * 367) > cwidth:
+                ws.col(col_num).width = (len(columns) * 367)
+            ws.write(row_num, col_num, columns[col_num], font_style)
+
+
+
+        rows = []
+
+        if lista_infoc:
+            for d in lista_infoc:
+                num_pedido= str(d.num_detalle.num_pedido.num_pedido),
+                cliente = d.num_detalle.num_pedido.empresa.nombre
+                cantidad_pendiente = d.cantidad - d.cantidadrecibo
+                nombre_artesano = d.empresa.nombre
+                codigo_artesano = d.empresa.codigo
+                codigo_articulo = str(d.num_detalle.referencia)
+                u_plu = str(d.num_detalle.u_plu)
+                descripcion_articulo = d.num_detalle.nombre
+                numero_pedido = str(d.pk),
+                fecha_pedido = d.fecha.strftime('%Y-%m-%d') if d.fecha else '',
+                numero_u_pedidas = int(d.cantidad)
+                numero_u_pendientes = int(cantidad_pendiente)
+                numero_u_entregadas = int(d.cantidadrecibo)
+                datos = [(
+                    cliente,
+                    nombre_artesano,
+                    codigo_artesano,
+                    codigo_articulo,
+                    u_plu,
+                    descripcion_articulo,
+                    numero_pedido,
+                    num_pedido,
+                    fecha_pedido,
+                    numero_u_pedidas,
+                    numero_u_pendientes,
+                    numero_u_entregadas,
+                    '',
+
+                )]
+                rows.extend(datos)
+                historial_recepcion = HistorialRecepcion.objects.filter(asignacion=d.pk)
+                if historial_recepcion:
+                    for historial in historial_recepcion:
+                        cantidad_recibida = int(historial.cantidad_recibida)
+                        fecha_recibida = historial.fecha.date().strftime('%d-%m-%Y') if historial.fecha else ''
+                        datos = [(
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            cantidad_recibida,
+                            fecha_recibida
+                        )]
+                        rows.extend(datos)
+
+            for row in rows:
+                row_num += 1
+                for col_num in range(len(row)):
+                    if row[1]:
+                        ws.write(row_num, col_num, row[col_num], gris_style)
+                    else:
+                        ws.write(row_num, col_num, row[col_num], blanco_style)
+
+
+        wb.save(response)
+        return response
+
+def config_consulta_facturacion(request):
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+        empresas=Empresas.objects.filter(tipo='Empresario')
+
+
+
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+        return render(request, "config_consulta_facturacion.html", {'user': current_user,
+                                                        'usuarios': usuarios,
+                                                        'permiso_usuario': usuario_datos,
+                                                        'empresas': empresas,
+                                                        })
+    else:
+        pass
+def informacion_pedidos_otros_canales_consulta_facturacion(request, ):
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio') or ''
+        fecha_fin = request.GET.get('fecha_fin') or ''
+        empresa_input = request.GET.get('empresa_input') or ''
+        pedido = request.GET.get('pedido') or ''
+        estado = request.GET.get('estado') or ''
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+
+        cuenta = lista_infoc.count()
+        paginador = Paginator(lista_infoc, PAGINADOR)
+        pagina = request.GET.get('page')
+
+        try:
+            infos = paginador.page(pagina)
+        except PageNotAnInteger:
+            # si la pagina no es un entero
+            infos = paginador.page(1)
+            pagina = 1
+        except EmptyPage:
+            # si la pagina excede la cantidad total
+            infos = paginador.page(paginador.num_pages)
+            pagina = paginador.num_pages
+
+        # crear objeto json por  cada pareja
+        infos_dict = []
+
+        for info in infos:
+            try:
+                imagenes= ImagenesOtrosCanales.objects.filter(referencia=info.num_detalle.referencia).first()
+                imagenes= imagenes.imagen
+            except:
+                imagenes=''
+
+            fecha=info.fecha
+            if fecha == None:
+                fecha =''
+            cantidad_real=info.cantidad-info.cantidadrecibo
+            info_dict = {
+
+                'num_pedido': info.num_detalle.num_pedido.num_pedido,
+                'cantidad': cantidad_real,
+                'cantidadped': info.cantidad,
+                'cantidadrecibo': info.cantidadrecibo,
+                'cantidadfacturada':info.cantidadfacturada,
+                'pk': info.pk,
+                'codigo': info.empresa.codigo,
+                'fecha': fecha,
+                'u_plu': info.num_detalle.u_plu,
+                'referencia': info.num_detalle.referencia,
+                'nombre': info.num_detalle.nombre,
+                'observaciones': info.num_detalle.observaciones,
+                'empresa':info.empresa.nombre,
+                'cliente':info.num_detalle.num_pedido.empresa.nombre
+
+            }
+            infos_dict.append(info_dict)
+        # ejemplo  usando  list comprehensions
+        response_dict = {
+            'pagina': pagina,
+            'total_items': cuenta,
+            'datos': infos_dict
+        }
+
+        return JsonResponse(response_dict)
+def consulta_facturacion_detalle(request, asignacion_id):
+
+
+    asignacion_pedido = AsignacionPedidosOtrosCanales.objects.get(pk=asignacion_id)
+    historial_facturacion = HistorialFacturacion.objects.filter(asignacion=asignacion_id)
+    historial_facturacion = historial_facturacion.order_by('-fecha', '-pk')
+
+    current_user = request.user
+    usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+    usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+
+    num_pedido = asignacion_pedido.num_detalle.num_pedido.num_pedido,
+    return render(request, "consulta_facturacion_detalle.html", {
+        'usuarios': usuarios,
+        'permiso_usuario': usuario_datos,
+        "asignacion_id": asignacion_id,
+        'asignacion_pedido': asignacion_pedido,
+        'lista_historial_facturacion':historial_facturacion
+    })
+def reporte_consulta_facturacion(request):
+
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa = empresa.empresa.id
+
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio')
+        fecha_fin = request.GET.get('fecha_fin')
+        empresa_input = request.GET.get('empresa_input')
+        pedido = request.GET.get('pedido')
+        estado = request.GET.get('estado')
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+
+        if estado=='enproceso':
+            estado='en proceso'
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not empresa_input == '':
+            lista_infoc = lista_infoc.filter(empresa_id=empresa_input)
+        if not pedido == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not estado == '':
+            lista_infoc= lista_infoc.filter(num_detalle__num_pedido__estado=estado)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+
+        subtitulo ="Lista_Asignacion_Otros_Canales"
+
+        response = HttpResponse(content_type='application/ms-excel')
+        response['Content-Disposition'] = 'attachment; filename="LISTA_FACTURACION_OTROS_CANALES.xls"'
+
+        wb = xlwt.Workbook(encoding='utf-8')
+        ws = wb.add_sheet(subtitulo)
+
+
+        # Sheet header, first row
+        row_num = 0
+
+        font_style = xlwt.XFStyle()
+        font_style.font.bold = True
+        font_style.num_format_str = 'dd/mm/yyyy'
+
+        # Fondo azul
+        pattern = xlwt.Pattern()
+        pattern.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern.pattern_fore_colour = 44  # xlwt.Style.colour_map['blue']
+        font_style.pattern = pattern
+
+        # Alineación centrada
+        alignment = xlwt.Alignment()
+        alignment.horz = xlwt.Alignment.HORZ_CENTER
+        alignment.vert = xlwt.Alignment.VERT_CENTER
+        font_style.alignment = alignment
+
+        # Bordes
+        borders = xlwt.Borders()
+        borders.left = xlwt.Borders.THIN
+        borders.right = xlwt.Borders.THIN
+        borders.top = xlwt.Borders.THIN
+        borders.bottom = xlwt.Borders.THIN
+        font_style.borders = borders
+
+        # ======================
+        # ESTILO FILA GRIS
+        # ======================
+        gris_style = xlwt.XFStyle()
+
+        pattern_gris = xlwt.Pattern()
+        pattern_gris.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern_gris.pattern_fore_colour = xlwt.Style.colour_map['gray25']
+        gris_style.pattern = pattern_gris
+
+        # Bordes
+        borders = xlwt.Borders()
+        borders.left = xlwt.Borders.THIN
+        borders.right = xlwt.Borders.THIN
+        borders.top = xlwt.Borders.THIN
+        borders.bottom = xlwt.Borders.THIN
+        gris_style.borders = borders
+
+        # ======================
+        # ESTILO FILA BLANCA
+        # ======================
+        blanco_style = xlwt.XFStyle()
+
+        pattern_blanco = xlwt.Pattern()
+        pattern_blanco.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern_blanco.pattern_fore_colour = xlwt.Style.colour_map['white']
+        blanco_style.pattern = pattern_blanco
+
+        blanco_style.borders = borders
+        #blanco_style.num_format_str = 'dd/mm/yyyy'
+
+        columns = [
+            'Cliente',
+            'Nombre Artesano',
+            'Código Artesano',
+            'Referencia',
+            'U_plu',
+            'Descripción Artículo',
+            'Número Asignación',
+            'Pedido',
+            'Fecha Pedido',
+            'Cantidad Pedidas',
+            'Cantidad Pendientes',
+            'Cantidad Facturada',
+            'Fecha Facturada',
+
+        ]
+
+        for col_num in range(len(columns)):
+            cwidth = ws.col(col_num).width
+            if (len(columns[col_num]) * 367) > cwidth:
+                ws.col(col_num).width = (len(columns) * 367)
+            ws.write(row_num, col_num, columns[col_num], font_style)
+
+
+
+        rows = []
+        if lista_infoc:
+            for d in lista_infoc:
+                num_pedido= str(d.num_detalle.num_pedido.num_pedido),
+                cliente = d.num_detalle.num_pedido.empresa.nombre
+                cantidad_pendiente = d.cantidad - d.cantidadfacturada
+                nombre_artesano = d.empresa.nombre
+                codigo_artesano = d.empresa.codigo
+                codigo_articulo = str(d.num_detalle.referencia)
+                u_plu = str(d.num_detalle.u_plu)
+                descripcion_articulo = d.num_detalle.nombre
+                numero_pedido = str(d.pk),
+                fecha_pedido = d.fecha.strftime('%Y-%m-%d') if d.fecha else '',
+                numero_u_pedidas = int(d.cantidad)
+                numero_u_pendientes = int(cantidad_pendiente)
+                numero_u_facturadas = int(d.cantidadfacturada)
+                datos = [(
+                    cliente,
+                    nombre_artesano,
+                    codigo_artesano,
+                    codigo_articulo,
+                    u_plu,
+                    descripcion_articulo,
+                    numero_pedido,
+                    num_pedido,
+                    fecha_pedido,
+                    numero_u_pedidas,
+                    numero_u_pendientes,
+                    numero_u_facturadas,
+                    '',
+
+                )]
+                rows.extend(datos)
+                historial_facturacion = HistorialFacturacion.objects.filter(asignacion=d.pk)
+                if historial_facturacion:
+                    for historial in historial_facturacion:
+                        cantidad_facturada = int(historial.cantidad_facturada)
+
+                        fecha_Facturado = historial.fecha.date().strftime('%d-%m-%Y') if historial.fecha else ''
+                        datos = [(
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            '',
+                            cantidad_facturada,
+                            fecha_Facturado
+                        )]
+                        rows.extend(datos)
+
+            for row in rows:
+                row_num += 1
+                for col_num in range(len(row)):
+                    if row[1]:
+                        ws.write(row_num, col_num, row[col_num], gris_style)
+                    else:
+                        ws.write(row_num, col_num, row[col_num], blanco_style)
+
+
+        wb.save(response)
+        return response
+
+def config_consulta_general_productos(request):
+    # Render de la vista de configuración (GET)
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        usuarios = Usuarios_datos.objects.filter(empresa__tipo='OtrosPedidos')
+        empresas = Empresas.objects.filter(tipo='Empresario')
+
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+        return render(request, "config_consulta_general_productos.html", {'user': current_user,
+                                                                    'usuarios': usuarios,
+                                                                    'permiso_usuario': usuario_datos,
+                                                                    'empresas': empresas,
+                                                                    })
+
+    # Procesamiento del Excel (POST)
+def informacion_consulta_general_productos(request):
+    if request.method == 'GET':
+        current_user = request.user
+        nombre = current_user.username
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        empresa = User.objects.filter(username=nombre).first()
+        empresa = Usuarios_datos.objects.filter(usuario_id=empresa.id).first()
+        empresa=empresa.empresa.id
+
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio') or ''
+        fecha_fin = request.GET.get('fecha_fin') or ''
+        pedido = request.GET.get('pedido') or ''
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not pedido == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+
+        cuenta = lista_infoc.count()
+        paginador = Paginator(lista_infoc, PAGINADOR)
+        pagina = request.GET.get('page')
+
+        try:
+            infos = paginador.page(pagina)
+        except PageNotAnInteger:
+            # si la pagina no es un entero
+            infos = paginador.page(1)
+            pagina = 1
+        except EmptyPage:
+            # si la pagina excede la cantidad total
+            infos = paginador.page(paginador.num_pages)
+            pagina = paginador.num_pages
+
+        # crear objeto json por  cada pareja
+        infos_dict = []
+
+        for info in infos:
+
+            info_dict = {
+                'cliente': info.num_detalle.num_pedido.empresa.nombre,
+                'num_pedido': str(info.num_detalle.num_pedido.num_pedido),
+                'num_pedido_cliente': str(info.num_detalle.num_pedido.numero_pedido_cliente),
+                'estado': str(info.num_detalle.num_pedido.estado),
+                'u_plu': str(info.num_detalle.u_plu),
+                'codigo_artesano': info.empresa.codigo,
+                'numero_u_pedidas' : int(info.num_detalle.cantidad),
+                'numero_u_pendientes_rec' : int(info.cantidad - info.cantidadrecibo),
+                'numero_u_recibidas' : int(info.cantidadrecibo),
+                'numero_u_pendientes_fac' : int(info.cantidad - info.cantidadfacturada),
+                'numero_u_facturadas' : int(info.cantidadfacturada)
+            }
+            infos_dict.append(info_dict)
+
+        response_dict = {
+            'pagina': pagina,
+            'total_items': cuenta,
+            'datos': infos_dict
+        }
+
+        return JsonResponse(response_dict)
+def excel_consulta_general_productos(request):
+
+    if request.method == 'GET':
+        hoy = date.today()
+        hora = datetime.now().time()
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        lista_infoc = AsignacionPedidosOtrosCanales.objects.all()
+
+        fecha_inicio = request.GET.get('fecha_inicio') or ''
+        fecha_fin = request.GET.get('fecha_fin') or ''
+        pedido = request.GET.get('pedido') or ''
+        referencia = request.GET.get('referencia') or ''
+        u_plu = request.GET.get('u_plu') or ''
+        pedido_cliente = request.GET.get('pedido_cliente') or ''
+
+        if not fecha_inicio == '' and not fecha_fin == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__fecha__range=[fecha_inicio, fecha_fin])
+        if not pedido == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__num_pedido=pedido)
+        if not referencia == '':
+            lista_infoc = lista_infoc.filter(num_detalle__referencia=referencia)
+        if not u_plu == '':
+            lista_infoc = lista_infoc.filter(num_detalle__u_plu=u_plu)
+        if not pedido_cliente == '':
+            lista_infoc = lista_infoc.filter(num_detalle__num_pedido__numero_pedido_cliente=pedido_cliente)
+
+        subtitulo = "consulta_general"
+
+        response = HttpResponse(content_type='application/ms-excel')
+        response['Content-Disposition'] = 'attachment; filename="CONSULTA_GENERAL_PRODUCTOS_OTROS_CANALES.xls"'
+
+        wb = xlwt.Workbook(encoding='utf-8')
+        ws = wb.add_sheet(subtitulo)
+
+        # Sheet header, first row
+        row_num = 0
+
+        font_style = xlwt.XFStyle()
+        font_style.font.bold = True
+        font_style.num_format_str = 'dd/mm/yyyy'
+
+        # Fondo azul
+        pattern = xlwt.Pattern()
+        pattern.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern.pattern_fore_colour = 44  # xlwt.Style.colour_map['blue']
+        font_style.pattern = pattern
+
+        # Alineación centrada
+        alignment = xlwt.Alignment()
+        alignment.horz = xlwt.Alignment.HORZ_CENTER
+        alignment.vert = xlwt.Alignment.VERT_CENTER
+        font_style.alignment = alignment
+
+        # Bordes
+        borders = xlwt.Borders()
+        borders.left = xlwt.Borders.THIN
+        borders.right = xlwt.Borders.THIN
+        borders.top = xlwt.Borders.THIN
+        borders.bottom = xlwt.Borders.THIN
+        font_style.borders = borders
+
+        # ======================
+        # ESTILO FILA GRIS
+        # ======================
+        gris_style = xlwt.XFStyle()
+
+        pattern_gris = xlwt.Pattern()
+        pattern_gris.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern_gris.pattern_fore_colour = xlwt.Style.colour_map['gray25']
+        gris_style.pattern = pattern_gris
+
+        # Bordes
+        borders = xlwt.Borders()
+        borders.left = xlwt.Borders.THIN
+        borders.right = xlwt.Borders.THIN
+        borders.top = xlwt.Borders.THIN
+        borders.bottom = xlwt.Borders.THIN
+        gris_style.borders = borders
+
+        # ======================
+        # ESTILO FILA BLANCA
+        # ======================
+        blanco_style = xlwt.XFStyle()
+
+        pattern_blanco = xlwt.Pattern()
+        pattern_blanco.pattern = xlwt.Pattern.SOLID_PATTERN
+        pattern_blanco.pattern_fore_colour = xlwt.Style.colour_map['white']
+        blanco_style.pattern = pattern_blanco
+
+        blanco_style.borders = borders
+        # blanco_style.num_format_str = 'dd/mm/yyyy'
+
+        columns = [
+            'Cliente',
+            'Nombre Artesano',
+            'Código Artesano',
+            'Referencia',
+            'U_plu',
+            'Descripción Artículo',
+            'Número Asignación',
+            'Pedido',
+            'Pedido Cliente',
+            'Fecha Pedido',
+            'Cantidad Pedidas',
+            'Cantidad Pendientes Rec',
+            'Cantidad Recibida',
+            'Cantidad Pendientes Fac',
+            'Cantidad Facturada',
+            'Estado',
+        ]
+
+        for col_num in range(len(columns)):
+            cwidth = ws.col(col_num).width
+            if (len(columns[col_num]) * 367) > cwidth:
+                ws.col(col_num).width = (len(columns) * 367)
+            ws.write(row_num, col_num, columns[col_num], font_style)
+
+        rows = []
+        if lista_infoc:
+            for d in lista_infoc:
+
+                cliente = d.num_detalle.num_pedido.empresa.nombre
+                nombre_artesano = d.empresa.nombre
+                codigo_artesano = d.empresa.codigo
+                codigo_articulo = str(d.num_detalle.referencia)
+                u_plu = str(d.num_detalle.u_plu)
+                descripcion_articulo = d.num_detalle.nombre
+                numero_asignacion = str(d.pk)
+                num_pedido = str(d.num_detalle.num_pedido.num_pedido)
+                num_pedido_cliente = str(d.num_detalle.num_pedido.numero_pedido_cliente)
+                estado = str(d.num_detalle.num_pedido.estado)
+                fecha_pedido = d.fecha.strftime('%Y-%m-%d') if d.fecha else ''
+                numero_u_pedidas = int(d.cantidad)
+                numero_u_pendientes_rec = int(d.cantidad - d.cantidadrecibo)
+                numero_u_recibidas = int(d.cantidadrecibo)
+                numero_u_pendientes_fac = int(d.cantidad - d.cantidadfacturada)
+                numero_u_facturadas = int(d.cantidadfacturada)
+                datos = [(
+                    cliente,
+                    nombre_artesano,
+                    codigo_artesano,
+                    codigo_articulo,
+                    u_plu,
+                    descripcion_articulo,
+                    numero_asignacion,
+                    num_pedido,
+                    num_pedido_cliente,
+                    fecha_pedido,
+                    numero_u_pedidas,
+                    numero_u_pendientes_rec,
+                    numero_u_recibidas,
+                    numero_u_pendientes_fac,
+                    numero_u_facturadas,
+                    estado
+                )]
+                rows.extend(datos)
+
+            for row in rows:
+                row_num += 1
+                for col_num in range(len(row)):
+                    ws.write(row_num, col_num, row[col_num], blanco_style)
+
+        wb.save(response)
+        return response
+def config_consultar_archivo_factura(request):
+    if request.method == 'GET':
+        current_user = request.user
+        usuario_datos = Usuarios_datos.objects.filter(usuario_id=current_user.id).first()
+        usuarios= Empresas.objects.filter(tipo='Cadena')
+        pedidos = PedidosOtrosCanales.objects.filter(
+            Q(estado='en proceso') | Q(estado='predistribuido')
+        )
+
+
+
+        if not current_user.is_staff:
+            return HttpResponseRedirect('/login/')
+
+        return render(request, "config_general_archivo_factura.html", {'user': current_user,
+                                                        'usuarios': usuarios,
+                                                        'pedidos': pedidos,
+                                                        'permiso_usuario': usuario_datos,
+                                                        })
+

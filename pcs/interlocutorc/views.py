@@ -28,6 +28,12 @@ from rest_framework import status
 from interlocutorc.serializers import PostSerializer,FacturasSerializer,RespuestaOrdenSerializer,RespuestaFacturaSerializer,MyDataSerializer,RespuestaOrdenesSerializer
 import re
 from itertools import groupby
+try:
+    from urllib.parse import quote
+    STRING_TYPES = (str,)
+except ImportError:
+    from urllib import quote
+    STRING_TYPES = (basestring,)
 from django.contrib.auth.views import LoginView
 import sys
 from rest_framework.permissions import IsAuthenticated
@@ -385,7 +391,7 @@ class ApiPedidos(APIView):
                 "/List?fecha='" + str(fecha) + "'"
             )
 
-            response = sap_request(url_query)
+            response = sap.sap_request(url_query)
             if response.status_code != 200:
                 return Response(
                     {"error": "Error al consultar pedidos", "detalle": response.text},
@@ -430,6 +436,311 @@ class ApiPedidos(APIView):
             )
 
 
+class ValidarCliente(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    PREFIJO_APROBADOR = "LIDER APROBADOR FACTURAS"
+
+    def _respuesta_cliente(self, cliente, incluir_aprobadores):
+        data = {
+            "nombre": cliente.nombre,
+            "codigo": cliente.codigo,
+            "nit": cliente.nit,
+            "tipo": cliente.tipo,
+        }
+        if incluir_aprobadores:
+            try:
+                data["lideres_aprobadores"] = self._consultar_aprobadores(cliente.codigo)
+            except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+                return Response({
+                    "success": False,
+                    "error_code": "ERROR_CONSULTA_LIDERES_APROBADORES",
+                    "message": "No fue posible consultar las personas de contacto en SAP.",
+                }, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"success": True, "data": data})
+
+    def _consultar_aprobadores(self, codigo):
+        if not isinstance(codigo, STRING_TYPES) or not codigo.strip():
+            raise ValueError("Código de socio no informado")
+        # Escapar el literal OData antes de codificarlo para la URL.
+        literal = quote(codigo.strip().replace("'", "''").encode("utf-8"), safe="")
+        url = IP_SAP + "BusinessPartners('{}')?$select=ContactEmployees".format(literal)
+        response = sap.sap_request(url)
+        response.raise_for_status()
+        contactos = response.json()["ContactEmployees"]
+        if not isinstance(contactos, list):
+            raise ValueError("Lista de personas de contacto inválida")
+
+        aprobadores = []
+        for contacto in contactos:
+            if not isinstance(contacto, dict):
+                raise ValueError("Persona de contacto inválida")
+            identificador = (contacto.get("Name") or "").strip()
+            prefijo = self.PREFIJO_APROBADOR
+            if identificador.upper() != prefijo and not identificador.upper().startswith((
+                prefijo + " ", prefijo + "-", prefijo + "_",
+            )):
+                continue
+            if contacto.get("Active") in (False, "tNO"):
+                continue
+            correo = (contacto.get("E_Mail") or "").strip()
+            aprobadores.append({"id_contacto": identificador, "correo": correo or None})
+        return aprobadores
+
+    def get(self, request):
+        nombre = request.query_params.get('nombre', None)
+        nit = request.query_params.get('nit', None)
+        incluir_aprobadores = request.query_params.get('incluir_lideres_aprobadores') == '1'
+
+        try:
+            cliente = Empresas.objects.filter(nit=nit, nombre=nombre).first()
+            if cliente:
+                return self._respuesta_cliente(cliente, incluir_aprobadores)
+
+            else:
+
+                url2 = IP_SAP + "SQLQueries('EmpresariosNit')/List?nit= '" + nit + "'"
+
+                response = sap.sap_request(url2)
+                response = response.text
+                response = response.replace('null', ' " " ')
+                response = ast.literal_eval(response)
+                response = response['value']
+                if response == []:
+                    return Response({
+                        "success": False,
+                        "error_code": "CLIENTE_NO_ENCONTRADO",
+                        "message": "No existe un cliente asociado al NIT " + str(nit) + " en SAP"
+                    })
+
+                for datos in response:
+                    id = datos['CardCode']
+                    nombre = datos['CardName']
+                    nit = datos['LicTradNum']
+                    telefono_emp = datos['Phone1']
+                    email_empre = datos['E_Mail']
+                    direccion_empresa = datos['Address']
+                    ean = datos['U_EAN']
+                    tipo = datos['CardType']
+
+                if tipo == 'S':
+                    tipo = 'Empresario'
+                else:
+                    tipo = 'Cadena'
+
+                empresasr = Empresas(
+                    nombre=nombre,
+                    nit=nit,
+                    telefono=telefono_emp,
+                    movil=telefono_emp,
+                    responsable=nombre,
+                    tipo=tipo,
+                    email=email_empre,
+                    edi=ean,
+                    codigo=id,
+                )
+                empresasr.save()
+                return self._respuesta_cliente(empresasr, incluir_aprobadores)
+
+        except Exception as e:
+            return Response(
+                {"error": "Excepción en ValidarCliente", "detalle": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+class ValidarPedido(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        codecliente = request.query_params.get('codecliente', None)
+        pedido = request.query_params.get('pedido', None)
+        try:
+            url2 = IP_SAP + "SQLQueries('ApiConsultaPedido')/List?pedido={}".format(int(pedido))
+
+            response = sap.sap_request(url2)
+            response = response.text
+            response = response.replace('null', ' " " ')
+            response = ast.literal_eval(response)
+            response = response['value']
+            if response == []:
+                return Response({
+                    "success": False,
+                    "error_code": "PEDIDO_NO_SE_ENCONTRO",
+                    "message": "No existe el pedido " + str(pedido) + " en SAP"
+                })
+
+            data = []
+            for datos in response:
+                data.append({
+
+                    'OrdenVenta':datos['OrdenVenta'],
+                    'PedidoCompra':datos['PedidoCompra'],
+                    'FechaPedido':datos['FechaPedido'],
+                    'NombreProveedor':datos['NombreProveedor'],
+                    'CodigoProveedor': datos['CodigoProveedor'],
+                    'OrdenCompra':datos['NumAtCard']
+                })
+
+            return Response({
+                "success": True,
+                "data": data
+            })
+
+        except Exception as e:
+            return Response(
+                {"error": "Excepción en ValidarPedido", "detalle": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class ValidarEntradaMercancia(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        codecliente = request.query_params.get('codecliente', None)
+        pedido = request.query_params.get('pedido', None)
+        try:
+            url2 = IP_SAP + "SQLQueries('ApiValidarEntMercancia')/List?pedido={}&code_proveedor={}".format(int(pedido),codecliente)
+
+            response = sap.sap_request(url2)
+            response = response.text
+            response = response.replace('null', ' " " ')
+            response = ast.literal_eval(response)
+            response = response['value']
+            if response == []:
+                return Response({
+                    "success": False,
+                    "error_code": "ORDEN_VENTA_NO_ENCONTRADO",
+                    "message": "No existe la orden de venta " + str(pedido) + " en SAP"
+                })
+
+            data = []
+            for datos in response:
+                data.append({
+                    'EntradaMercancia':datos['EntradaMercancia'],
+                    'PedidoCompra':datos['PedidoCompra'],
+                    'ItemCode':datos['ItemCode'],
+                    'codigoEAN':datos['CodigoEAN'],
+                    'cantRecibida':datos['CantRecibida'],
+                    'precio':datos['PrecioRecibida'],
+                })
+
+            return Response({
+                "success": True,
+                "data": data
+            })
+
+
+
+
+        except Exception as e:
+            return Response(
+                {"error": "Excepción en ValidarEntradaMercancia", "detalle": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class AvisoDetalle(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        ordencompra = request.query_params.get('ordencompra', None)
+        if not ordencompra:
+            return Response(
+                {
+                    "success": False,
+                    "error_code": "ORDEN_COMPRA_REQUERIDA",
+                    "message": "Debe enviar la orden de compra como parametro"
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            url = IP_SAP + "SQLQueries('AvisoReciboDetalle')/List?ordencompra={}".format(ordencompra)
+            response = sap.sap_request(url)
+
+            if response.status_code != 200:
+                return Response(
+                    {
+                        "error": "Error al consultar el detalle del aviso recibo",
+                        "detalle": response.text
+                    },
+                    status=status.HTTP_502_BAD_GATEWAY
+                )
+
+            resultado = json.loads(response.text)
+            filas = resultado.get('value', [])
+
+            if not filas:
+                return Response(
+                    {
+                        "success": False,
+                        "error_code": "ORDEN_COMPRA_NO_ENCONTRADA",
+                        "message": (
+                            "No se encontraron productos para la orden de "
+                            "compra " + ordencompra
+                        )
+                    },
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            campos = (
+                'referencia',
+                'EAN',
+                'descripcion',
+                'cantidadEnviada',
+                'cantidadPedida',
+                'cantidadAceptada',
+            )
+            productos = []
+
+            for fila in filas:
+                if any(fila.get(campo) in (None, '') for campo in campos):
+                    return Response(
+                        {
+                            "error": "Datos de producto incompletos",
+                            "detalle": (
+                                "La respuesta de SAP no contiene todos los "
+                                "campos requeridos"
+                            )
+                        },
+                        status=status.HTTP_502_BAD_GATEWAY
+                    )
+
+                try:
+                    productos.append({
+                        'referencia': fila['referencia'],
+                        'EAN': fila['EAN'],
+                        'descripcion': fila['descripcion'],
+                        'cantidadEnviada': float(fila['cantidadEnviada']),
+                        'cantidadPedida': float(fila['cantidadPedida']),
+                        'cantidadAceptada': float(fila['cantidadAceptada']),
+                    })
+                except (TypeError, ValueError):
+                    return Response(
+                        {
+                            "error": "Cantidad de producto no válida",
+                            "detalle": (
+                                "SAP devolvió una cantidad que no es numérica"
+                            )
+                        },
+                        status=status.HTTP_502_BAD_GATEWAY
+                    )
+
+            return Response({
+                "ordercompra": ordencompra.replace('U', '').replace('"', '').replace("'", ''),
+                "productos": productos
+            })
+
+        except Exception as e:
+            return Response(
+                {"error": "Excepción en AVISODETALLE", "detalle": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 def ejecutar_facturas(fecha):
     try:

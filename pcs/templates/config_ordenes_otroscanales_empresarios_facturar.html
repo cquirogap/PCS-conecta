@@ -1,7 +1,7 @@
 {% extends 'admin_base.html' %}
 {% load static %}
 {% block content %}
-    <section class="content-header">
+    <section class="content-header" style="margin-bottom: 10px;">
       <h1>
         <a href="/configuracion/orden_empresiario_otroscanales/">Referencias a Facturar</a>
         <small>Otros Canales</small>
@@ -14,6 +14,12 @@
     <section>
     <div class="col-md-12">
     <div class="nav-tabs-custom">
+        <ul class="nav nav-tabs">
+            <li class="active"><a href="#">Referencias a Facturar</a></li>
+            <li><a href="/configuracion/consulta_archivo_factura/">Generar Archivo Facturas</a></li>
+            <li><a href="/configuracion/historial_facturacion/">Historial Facturación</a></li>
+
+        </ul>
         {% csrf_token %}
         <div class="tab-content">
             <!-- dcasos_estado -->
@@ -51,12 +57,6 @@
                                         </div>
                                     </div>
                                     <div class="col-md-6">
-                                        <label for="pedido">Pedido</label>
-                                        <input type="number" class="form-control" id="pedido"
-                                               name="pedido" placeholder="Numero de pedido" value="{{ pedido }}">
-                                    </div>
-                                    <div class="col-md-12"><br></div>
-                                    <div class="col-md-6">
                                         <label>Empresa</label>
                                         <div class="input-group ">
                                             <span class="input-group-addon"><i class="fa fa-check-square "></i></span>
@@ -68,23 +68,44 @@
                                             </select>
                                         </div>
                                     </div>
+                                    <div class="col-md-12"><br></div>
+                                    <div class="col-md-6">
+                                        <label for="pedido">Pedido</label>
+                                        <input type="number" class="form-control" id="pedido"
+                                               name="pedido" placeholder="Numero de pedido" value="{{ pedido }}">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label>Pedido Cliente</label>
+                                        <input type="text" class="form-control" id="pedido_cliente"
+                                               name="pedido_cliente" placeholder="Numero de pedido"
+                                               value="{{ pedido_cliente }}">
+
+                                    </div>
+                                    <div class="col-md-12"><br></div>
                                     <div class="col-md-6">
                                         <label>Referencia</label>
                                         <input type="text" class="form-control" id="referencia"
                                                name="referencia" placeholder="Referencia Producto" value="{{ referencia }}">
                                     </div>
-                                    <div class="col-md-12"><br></div>
                                     <div class="col-md-6">
                                         <label>U_PLU</label>
                                         <input type="text" class="form-control" id="u_plu"
                                                name="u_plu" placeholder="U_PLU Producto" value="{{ u_plu }}">
                                     </div>
+                                    <div class="col-md-12"><br></div>
                                     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
                                     <div class="col-md-6">
                                         <label></label>
                                         <button id="busqueda_pedidos_otros_canales_empresarios_facturar" class="btn btn-primary btn-block btn-flat">
                                             <span class="glyphicon glyphicon-folder-open"></span>
                                             <span class="glyphicon glyphicon-search"></span> Consultar
+                                        </button>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label></label>
+                                        <button type="button" id="busqueda_pedidos_otros_canales_excel_button" class="btn btn-success btn-block btn-flat">
+                                            <span class="glyphicon glyphicon-folder-open"></span>
+                                            <span class="glyphicon glyphicon-search"></span>Excel
                                         </button>
                                     </div>
                                 </div>
@@ -102,16 +123,20 @@
                                         <table id="tabla_infoc_medicamentos" class="table table-hover">
                                             <thead>
                                                 <tr>
+                                                    <th><input type="checkbox" id="select_all_factura"></th>
                                                     <th>PEDIDO</th>
                                                     <th>CLIENTE</th>
+                                                    <th>FECHA F</th>
                                                     <th>CANTIDAD</th>
+                                                    <th>CANT. P</th>
+                                                    <th>CANT. R</th>
+                                                    <th>CANT. F</th>
                                                     <th>FECHA</th>
                                                     <th>U_PLU</th>
                                                     <th>REFERENCIA</th>
                                                     <th>DESCRIPCION</th>
                                                     <th>CODIGO EMPRESA</th>
                                                     <th>EMPRESA</th>
-                                                    <th>OBSERVACIONES</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -121,7 +146,7 @@
                                     </div>
                                 </div>
                                 <div class="col-md-12">
-                                    <button type="submit" class="btn btn-primary btn-block">Enviar todos</button>
+                                    <button type="button" id="enviar_referencia_facturar" class="btn btn-primary btn-block">Enviar </button>
                                 </div>
                             </form>
                             <!-- /.box-body -->
@@ -131,10 +156,6 @@
             </div>
         </div>
     </div></div>
-
-                        <!-- /.box -->
-
-        <!-- /.col -->
     </section>
 
 {% endblock %}

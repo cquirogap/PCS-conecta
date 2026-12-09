@@ -3,6 +3,8 @@ from __future__ import unicode_literals
 
 from django.db import models
 from django.contrib.auth.models import User
+from openpyxl.descriptors import Default
+
 
 # Create your models here.
 
@@ -178,6 +180,9 @@ class DetalleOrdenVenta(models.Model):
     unidades_despachar = models.CharField(max_length=50)
     empaques_despachado = models.CharField(max_length=50)
     orden = models.ForeignKey(OrdenVenta, default=1)
+    peso_total = models.DecimalField(max_digits=10, decimal_places=3, verbose_name="Peso (kg)", null=True, default=0)
+    volumen_total = models.DecimalField(max_digits=10,decimal_places=3, verbose_name="Volumen (m³)", null=True,default=0)
+
 
     def __unicode__(self):
         return str(self.descripcion)
@@ -244,6 +249,8 @@ class MaestroArticulo(models.Model):
     proveedorCodigo = models.CharField(max_length=80,null=True,blank=True)
     proveedorNombre = models.CharField(max_length=150, null=True, blank=True)
     u_plu = models.CharField(max_length=80, null=True,blank=True)
+    nombre_usuario =  models.CharField(max_length=255, null=True, blank=True)
+    #usuario = models.ForeignKey(Usuarios_datos, default=1, on_delete=models.CASCADE,)
 
     def __unicode__(self):
         nombre = self.itemName or u''
@@ -425,11 +432,6 @@ class Subseries(models.Model):
 
 
 
-
-
-
-
-
 class Ubicacion(models.Model):
     codigo = models.CharField(max_length=20)  # Codigo identificador de la ubicacion no es llave primaria
     descripcion = models.CharField(max_length=50)
@@ -459,3 +461,19 @@ class NivelEstantes(models.Model):
     salon=models.ForeignKey(Salones, default=1)
     estante=models.ForeignKey(Estantes, default=1)
     nivel = models.CharField(max_length=50)
+
+class HistorialRecepcion(models.Model):
+    asignacion = models.ForeignKey(AsignacionPedidosOtrosCanales)
+    cantidad_recibida = models.IntegerField(default=1)
+    fecha = models.DateTimeField(null=True)
+    cantidad_recibida_acumulada = models.IntegerField(default=1) #historial total de las cantidades totales recibidas
+    cantidad_facturada_acumulada = models.IntegerField(default=1)# historial total de las cantidades facturadas
+    descripcion = models.CharField(max_length=30, default='')
+
+class HistorialFacturacion(models.Model):
+    asignacion = models.ForeignKey(AsignacionPedidosOtrosCanales)
+    cantidad_facturada = models.IntegerField(default=1)
+    fecha = models.DateTimeField(null=True)
+    cantidad_pendiente_facturar = models.IntegerField(default=1) # El campo guarda la cantidad facturacion por facturar (recibidas-facturado)
+    cantidad_recibidas = models.IntegerField(default=1) # El campo guarda la cantidad recibidas
+    descripcion = models.CharField(max_length=30, default='')

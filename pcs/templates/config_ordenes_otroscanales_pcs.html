@@ -12,112 +12,113 @@
       </ol>
     </section>
     <div class="modal fade" id="DocumentoFIModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-lg" role="document">
-    <div class="modal-content">
-        <form role="form" action="/configuracion/generacion_facturas/excel_general/" id="miFormulario" method="POST">
-            {% csrf_token %}
-      <div class="modal-header bg-primary text-white">
-        <h4 class="modal-title" id="exampleModalLabel">Informacion Facturacion Exportaciones</h4>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
+      <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <form role="form" action="/configuracion/generacion_facturas/excel_general/" id="miFormulario"
+                  method="POST">
+                {% csrf_token %}
+                <div class="modal-header bg-primary text-white">
+                    <h4 class="modal-title" id="exampleModalLabel">Informacion Facturacion Exportaciones</h4>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <input type="hidden" name="numero_pedidoss" id="numero_pedidoss">
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Puerto de embarque:</label>
+                                <input type="text" class="form-control" id="puerto_embarque"
+                                       name="puerto_embarque" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">País de origen:</label>
+                                <input type="text" class="form-control" id="pais"
+                                       name="pais" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Puerto destino:</label>
+                                <input type="text" class="form-control" id="puerto_destino"
+                                       name="puerto_destino" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">País destino:</label>
+                                <input type="text" class="form-control" id="pais_destino"
+                                       name="pais_destino" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Vía / Vía:</label>
+                                <input type="text" class="form-control" id="via"
+                                       name="via" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Forma de pago:</label>
+                                <input type="text" class="form-control" id="forma_pago"
+                                       name="forma_pago" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Término de negociación:</label>
+                                <input type="text" class="form-control" id="termino_negociacion"
+                                       name="termino_negociacion" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Número piezas:</label>
+                                <input type="number" class="form-control" id="numero_piezas"
+                                       name="numero_piezas" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Peso neto:</label>
+                                <input type="number" class="form-control" id="peso_neto"
+                                       name="peso_neto" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="pedido">Peso bruto:</label>
+                                <input type="number" class="form-control" id="peso_bruto"
+                                       name="peso_bruto" required>
+                            </div>
+                        </div>
+                    </div>
+
+
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+                    <button type="submit" class="btn btn-primary">Generar</button>
+                </div>
+            </form>
+
+        </div>
       </div>
-            <input type="hidden" name="numero_pedidoss" id="numero_pedidoss">
-      <div class="modal-body">
-        <div class="row">
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Puerto de embarque:</label>
-                                    <input type="text" class="form-control" id="puerto_embarque"
-                                           name="puerto_embarque"  required >
-            </div>
-          </div>
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">País de origen:</label>
-                                    <input type="text" class="form-control" id="pais"
-                                           name="pais" required >
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Puerto destino:</label>
-                                    <input type="text" class="form-control" id="puerto_destino"
-                                           name="puerto_destino" required>
-            </div>
-          </div>
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">País destino:</label>
-                                    <input type="text" class="form-control" id="pais_destino"
-                                           name="pais_destino"  required>
-            </div>
-          </div>
-        </div>
-
-        <div class="row">
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Vía / Vía:</label>
-                                    <input type="text" class="form-control" id="via"
-                                           name="via" required >
-            </div>
-          </div>
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Forma de pago:</label>
-                                    <input type="text" class="form-control" id="forma_pago"
-                                           name="forma_pago"  required>
-            </div>
-          </div>
-        </div>
-          <div class="row">
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Término de negociación:</label>
-                                    <input type="text" class="form-control" id="termino_negociacion"
-                                           name="termino_negociacion" required>
-            </div>
-          </div>
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Número piezas:</label>
-                                    <input type="number" class="form-control" id="numero_piezas"
-                                           name="numero_piezas" required>
-            </div>
-          </div>
-        </div>
-
-          <div class="row">
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Peso neto:</label>
-                                    <input type="number" class="form-control" id="peso_neto"
-                                           name="peso_neto"  required>
-            </div>
-          </div>
-          <div class="col-md-6">
-            <div class="form-group">
-              <label for="pedido">Peso bruto:</label>
-                                    <input type="number" class="form-control" id="peso_bruto"
-                                           name="peso_bruto" required>
-            </div>
-          </div>
-        </div>
-
-
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
-        <button type="submit" class="btn btn-primary" >Generar</button>
-      </div>
-        </form>
-
     </div>
-  </div>
-</div>
     <section>
     <div class="col-md-12">
           <div class="nav-tabs-custom">
@@ -137,67 +138,72 @@
                             <div class="box-header">
                                 <!-- Busqueda-->
                                 <div class="row">
-                                   <div class="col-md-6">
-                                           <label>Fecha inicial</label>
-                                          <div class="input-group ">
+                                    <div class="col-md-6">
+                                        <label>Fecha inicial</label>
+                                        <div class="input-group ">
                                             <span class="input-group-addon"><i class="fa fa-calendar "></i></span>
-                                                <input type="date" class="form-control" id="fecha_inicio_input">
-                                          </div>
-                                      </div>
-                                   <div class="col-md-6">
-                                       <label>Fecha final</label>
-                                      <div class="input-group ">
-                                        <span class="input-group-addon"><i class="fa fa-calendar "></i></span>
+                                            <input type="date" class="form-control" id="fecha_inicio_input">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label>Fecha final</label>
+                                        <div class="input-group ">
+                                            <span class="input-group-addon"><i class="fa fa-calendar "></i></span>
                                             <input type="date" class="form-control" id="fecha_fin_input">
-                                      </div>
-                                  </div>
-                                   <div class="col-md-12">
-                                        <br>
+                                        </div>
                                     </div>
-                                   <div class="col-md-6">
-                                       <label>Estado</label>
-                                      <div class="input-group ">
-                                        <span class="input-group-addon"><i class="fa fa-check-square "></i></span>
-                                            <select class="form-control select2" style="width: 100%;" id="estado_input" >
-                                                <option value="T" selected disabled></option>
-                                                      <option value="asignado">asignado</option>
-                                                      <option value="en proceso">en proceso</option>
-                                                      <option value="predistribuido">predistribuido</option>
-                                                      <option value="pendiente">pendiente</option>
-                                                      <option value="completado">completado</option>
-                                                  </select>
-                                      </div>
-                                  </div>
-                                <div class="col-md-6">
-                                    <label for="pedido">Pedido</label>
-                                    <input type="number" class="form-control" id="pedido"
-                                           name="pedido" placeholder="Numero de pedido" value="{{ pedido }}" >
-                                </div>
-                                <div class="col-md-12">
-                                        <br>
-                                    </div>
-                                <div class="col-md-12">
-                                    <label>Empresa</label>
-                                      <div class="input-group ">
-                                        <span class="input-group-addon"><i class="fa fa-check-square "></i></span>
-                                            <select class="form-control select2" style="width: 100%;" id="empresa_input" >
-                                                <option value="T" selected disabled></option>
-                                                      {% for usuario in usuarios %}
-                                                      <option value="{{ usuario.id }}">
-                                                          {{usuario.nombre}}
-                                                      </option>
-                                                      {% endfor %}
-                                                  </select>
-                                      </div>
-                                </div>
-                                      <div class="col-md-12">
-                                           <br>
-                                      </div>
-                                      <div class="col-md-12">
-                                          <br>
-                                      </div>
                                     <div class="col-md-12">
-                                        <button id="busqueda_pedidos_otros_canales" class="btn btn-primary btn-block btn-flat" >
+                                        <br>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="pedido">Pedido</label>
+                                        <input type="number" class="form-control" id="pedido"
+                                               name="pedido" placeholder="Numero de pedido" value="{{ pedido }}">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label>Pedido Cliente</label>
+                                        <input type="text" class="form-control" id="pedido_cliente"
+                                               name="pedido_cliente" placeholder="Numero de pedido" value="{{ pedido_cliente }}">
+
+                                    </div>
+                                    <div class="col-md-12">
+                                        <br>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label>Estado</label>
+                                        <div class="input-group ">
+                                            <span class="input-group-addon"><i class="fa fa-check-square "></i></span>
+                                            <select class="form-control select2" style="width: 100%;" id="estado_input">
+                                                <option value="T" selected disabled></option>
+                                                <option value="asignado">asignado</option>
+                                                <option value="en proceso">en proceso</option>
+                                                <option value="predistribuido">predistribuido</option>
+                                                <option value="pendiente">pendiente</option>
+                                                <option value="completado">completado</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label>Empresa</label>
+                                        <div class="input-group ">
+                                            <span class="input-group-addon"><i class="fa fa-check-square "></i></span>
+                                            <select class="form-control select2" style="width: 100%;"
+                                                    id="empresa_input">
+                                                <option value="T" selected disabled></option>
+                                                {% for usuario in usuarios %}
+                                                <option value="{{ usuario.id }}">
+                                                    {{usuario.nombre}}
+                                                </option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-12">
+                                        <br>
+                                    </div>
+                                    <div class="col-md-12">
+                                        <button id="busqueda_pedidos_otros_canales"
+                                                class="btn btn-primary btn-block btn-flat">
                                             <span class="glyphicon glyphicon-folder-open"></span>
                                             <span class="glyphicon glyphicon-search"></span> Consultar
                                         </button>
@@ -249,9 +255,7 @@
                                     </tr>
                                 </tfoot>
                               </table>
-                            <button type="button" class="btn btn-primary mt-3" id="generarSeleccionados" data-toggle="modal" data-target="#DocumentoFIModal">
-    GENERAR FACTURAS SELECCIONADAS
-</button>
+
                             </div>
                             <!-- /.box-body -->
                       </div>
