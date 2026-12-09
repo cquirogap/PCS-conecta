@@ -147,6 +147,8 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'bodega')
 LOGIN_URL = '/login/'
 
 # Email parameters
+# QA descarta el correo generado por las vistas y tareas de Django.
+EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
 EMAIL_USE_TLS = True
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
