@@ -45,7 +45,7 @@ from rest_framework.authentication import TokenAuthentication
 #IP_SERVIDOR = 'https://192.155.95.186''https://160.153.178.159'
 
 # ************* IP CALIDAD ******************
-IP_SAP = 'https://172.16.100.2:50000/b1s/v1/'
+IP_SAP = sap.IP_SAP
 IP_SERVIDOR = 'http://192.155.95.186'
 
 # This view method handles the request for the root URL /
