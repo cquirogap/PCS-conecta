@@ -1,0 +1,51 @@
+{% extends 'admin_base.html' %}
+{% block content %}
+<section class="content-header">
+  <h1>Prueba de borrador de mercancía <small>SAP Calidad</small></h1>
+</section>
+<section class="content">
+  <p>Sube el XML de una factura con una sola entrada de mercancía. Primero revisa el vínculo de cada línea, luego crea el borrador en SAP Calidad.</p>
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  {% if resultado %}
+    <div class="alert alert-success" role="status">
+      <strong>Borrador creado en SAP Calidad.</strong>
+      DocEntry {{ resultado.DocEntry }}.
+      {% if resultado.DocNum %}Número {{ resultado.DocNum }}.{% endif %}
+      {% if resultado.DocTotal != None %}Total calculado por SAP {{ resultado.DocTotal }}.{% endif %}
+    </div>
+  {% endif %}
+  {% if documento %}
+    <div class="box box-info">
+      <div class="box-header with-border"><h2 class="box-title">Vista previa</h2></div>
+      <div class="box-body">
+        <p>Factura <strong>{{ documento.NumAtCard }}</strong>, proveedor {{ documento.CardCode }}, moneda {{ documento.DocCurrency }}, sociedad {{ sociedad }}.</p>
+        <table class="table table-striped">
+          <thead><tr><th>Línea en XML</th><th>Entrada SAP</th><th>Línea de entrada</th><th>Cantidad</th></tr></thead>
+          <tbody>
+            {% for linea in documento.DocumentLines %}
+              <tr><td>{{ forloop.counter }}</td><td>{{ linea.BaseEntry }}</td><td>{{ linea.BaseLine }}</td><td>{{ linea.Quantity }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="accion" value="crear">
+          <input type="hidden" name="token" value="{{ token }}">
+          <button type="submit" class="btn btn-success">Crear borrador en SAP Calidad</button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+  <div class="box box-primary">
+    <div class="box-header with-border"><h2 class="box-title">Factura y entrada de mercancía</h2></div>
+    <div class="box-body">
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="vista_previa">
+        {{ formulario.as_p }}
+        <button type="submit" class="btn btn-primary">Revisar vista previa</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

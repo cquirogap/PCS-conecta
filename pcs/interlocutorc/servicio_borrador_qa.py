@@ -1,0 +1,89 @@
+# -*- coding: utf-8 -*-
+import os
+
+import requests
+from requests.compat import urlparse
+
+from interlocutorc.borrador_mercancia import ErrorBorrador, preparar_borrador, verificar_proveedor
+
+
+def configuracion_qa(sociedad_esperada=None):
+    base = os.environ.get('CONECTA_PILOTO_SAP_URL', '').rstrip('/')
+    sociedad = os.environ.get('CONECTA_PILOTO_SAP_COMPANY', '')
+    usuario = os.environ.get('CONECTA_PILOTO_SAP_USER', '')
+    clave = os.environ.get('CONECTA_PILOTO_SAP_PASSWORD', '')
+    url = urlparse(base)
+    if not (url.scheme == 'https' and url.hostname and not url.username and
+            not url.password and not url.query and not url.fragment and
+            url.path in ('/b1s/v1', '/b1s/v2')):
+        raise ErrorBorrador('Configure la URL HTTPS de Service Layer de Calidad.')
+    if not all((sociedad, usuario, clave)) or (sociedad_esperada and sociedad != sociedad_esperada):
+        raise ErrorBorrador('La sociedad indicada debe coincidir con la configuración del piloto de Calidad.')
+    return base, sociedad, usuario, clave
+
+
+def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_crear=None):
+    def solicitar(metodo, recurso, **kwargs):
+        return sesion.request(metodo, base + '/' + recurso, timeout=(5, 25),
+                              allow_redirects=False, **kwargs)
+
+    def leer(recurso, params=None):
+        respuesta = solicitar('GET', recurso, params=params)
+        if respuesta.status_code != 200:
+            raise ErrorBorrador('No fue posible consultar {} en SAP (HTTP {}).'.format(
+                recurso, respuesta.status_code))
+        try:
+            resultado = respuesta.json()
+        except ValueError:
+            raise ErrorBorrador('SAP devolvió una respuesta de lectura inválida.')
+        if not isinstance(resultado, dict):
+            raise ErrorBorrador('SAP devolvió una respuesta de lectura inesperada.')
+        return resultado
+
+    auth = solicitar('POST', 'Login', json={
+        'CompanyDB': sociedad, 'UserName': usuario, 'Password': clave})
+    if auth.status_code != 200 or not sesion.cookies.get('B1SESSION'):
+        raise ErrorBorrador('Falló el inicio de sesión en SAP Calidad.')
+    try:
+        proveedor = options['proveedor']
+        socio = leer("BusinessPartners('{}')".format(proveedor), {
+            '$select': 'CardCode,CardType,Valid,Frozen,FederalTaxID'})
+        verificar_proveedor(factura, socio, proveedor)
+        entrada = leer('PurchaseDeliveryNotes({})'.format(options['entrada']))
+        if entrada.get('DocEntry') != options['entrada']:
+            raise ErrorBorrador('SAP devolvió una referencia de entrada diferente a la solicitada.')
+        documento = preparar_borrador(factura, entrada, proveedor, options['linea_base'])
+        filtro = "CardCode eq '{}' and NumAtCard eq '{}'".format(
+            documento['CardCode'].replace("'", "''"), documento['NumAtCard'].replace("'", "''"))
+        for recurso in ('Drafts', 'PurchaseInvoices'):
+            resultados = leer(recurso, {
+                '$select': 'DocEntry,DocNum', '$filter': filtro, '$top': 1}).get('value')
+            if not isinstance(resultados, list):
+                raise ErrorBorrador('No se pudo comprobar si existe un documento duplicado.')
+            if resultados:
+                raise ErrorBorrador('SAP ya tiene un documento con el proveedor y número indicados. '
+                                   'Revise {} (DocEntry {}).'.format(
+                                       recurso, resultados[0].get('DocEntry')))
+        if not options['crear']:
+            return documento
+        if antes_de_crear is not None:
+            antes_de_crear(documento)
+        try:
+            respuesta = solicitar('POST', 'Drafts', json=documento)
+        except requests.RequestException:
+            raise ErrorBorrador('Resultado incierto. Busque el documento en SAP antes de repetir.')
+        if respuesta.status_code != 201:
+            raise ErrorBorrador('SAP no confirmó el borrador (HTTP {}). Revise SAP antes de repetir.'
+                               .format(respuesta.status_code))
+        try:
+            resultado = respuesta.json()
+        except ValueError:
+            resultado = {}
+        if not isinstance(resultado, dict) or not resultado.get('DocEntry'):
+            raise ErrorBorrador('SAP respondió sin DocEntry. Busque el borrador antes de repetir.')
+        return {k: resultado.get(k) for k in ('DocEntry', 'DocNum', 'DocTotal')}
+    finally:
+        try:
+            solicitar('POST', 'Logout')
+        except requests.RequestException:
+            pass

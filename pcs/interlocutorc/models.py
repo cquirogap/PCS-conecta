@@ -11,6 +11,13 @@ from configuracion.models import *
 DEFAULT_ID = 1
 
 
+class IntentoBorradorQA(models.Model):
+    clave = models.CharField(max_length=64, unique=True)
+    usuario_id = models.PositiveIntegerField()
+    creado = models.DateTimeField(auto_now_add=True)
+    doc_entry = models.PositiveIntegerField(null=True, blank=True)
+
+
 
 
 

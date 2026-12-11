@@ -22,6 +22,7 @@ from django.core.urlresolvers import reverse_lazy
 from interlocutorc.router import router_posts
 from pcs import settings
 from interlocutorc import views as interlocutorc_views
+from interlocutorc.piloto_borrador_views import piloto_borrador
 from configuracion import views as configuracion_views
 
 from rest_framework.authtoken import views as views_api
@@ -36,6 +37,7 @@ urlpatterns.extend(
     [
         # Administracion
         url(r'^administracion/$', interlocutorc_views.panel_administracion, name="admin-panel"),
+        url(r'^administracion/pruebas/borrador-mercancia/$', piloto_borrador, name='piloto-borrador-mercancia'),
         url(r'^ayuda/$', interlocutorc_views.panel_ayuda, name="admin-panel"),
         url(r'^prueba/$', interlocutorc_views.tarea_correo_pedido),
         url(r'^prueba_factura/$', interlocutorc_views.pruebacorreosfactura),
