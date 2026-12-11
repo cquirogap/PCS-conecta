@@ -11,6 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import HttpResponseForbidden
 from django.shortcuts import render
+from django.utils.encoding import force_text
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
@@ -22,25 +23,14 @@ from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar, sesio
 
 class FormularioBorrador(forms.Form):
     xml = forms.FileField(label='Factura XML')
-    proveedor = forms.RegexField(label='Código SAP del proveedor', regex=r'^[A-Za-z0-9_-]+\Z',
-                                 max_length=30)
-    entrada = forms.IntegerField(label='Identificador interno de la entrada (DocEntry)', min_value=1)
-    lineas = forms.RegexField(label='Líneas de la entrada en orden del XML',
-                              regex=r'^[0-9]+(?: *, *[0-9]+)*\Z', max_length=200,
-                              help_text='Sepáralas con comas. La primera línea de SAP puede ser 0.')
 
     def leer(self):
-        datos = self.cleaned_data
-        xml = datos['xml']
+        xml = self.cleaned_data['xml']
         if xml.size > 5 * 1024 * 1024:
             raise ErrorBorrador('El XML supera el tamaño admitido por el piloto.')
         factura = list(leer_factura(xml.read()))
         factura[3] = [format(cantidad, 'f') for cantidad in factura[3]]
-        return factura, {
-            'proveedor': datos['proveedor'],
-            'entrada': datos['entrada'],
-            'linea_base': [int(valor) for valor in datos['lineas'].split(',')],
-        }
+        return factura
 
 
 @transaction.non_atomic_requests
@@ -63,7 +53,7 @@ def piloto_borrador(request):
         try:
             ejecutar_prueba(request, contexto)
         except (ErrorBorrador, requests.RequestException) as error:
-            contexto['error'] = (str(error) if isinstance(error, ErrorBorrador) else
+            contexto['error'] = (force_text(error.args[0]) if isinstance(error, ErrorBorrador) else
                                  'No fue posible conectar con SAP Calidad.')
     return render(request, 'piloto_borrador_mercancia.html', contexto)
 
@@ -76,13 +66,18 @@ def ejecutar_prueba(request, contexto):
         contexto['formulario'] = formulario
         if not formulario.is_valid():
             return
-        factura, opciones = formulario.leer()
+        factura = formulario.leer()
         conexion = configuracion_qa()
-        documento = consultar_sap(conexion, factura, opciones, crear=False)
+        resultado = consultar_sap(conexion, factura, crear=False)
+        contexto.update(hallazgo=resultado['hallazgo'], sociedad=conexion[1])
+        if resultado.get('bloqueo'):
+            contexto['bloqueo'] = force_text(resultado['bloqueo'])
+            return
+        documento = resultado['documento']
         token = uuid.uuid4().hex
         request.session['borrador_mercancia_qa'] = {
             'token': token, 'vence': time.time() + 600, 'usuario': request.user.pk,
-            'sociedad': conexion[1], 'factura': factura, 'opciones': opciones,
+            'sociedad': conexion[1], 'factura': factura,
             'documento': documento,
         }
         contexto.update(documento=documento, token=token, sociedad=conexion[1])
@@ -91,7 +86,7 @@ def ejecutar_prueba(request, contexto):
     if accion != 'crear':
         raise ErrorBorrador('Seleccione una acción válida.')
     vista = request.session.get('borrador_mercancia_qa') or {}
-    if (vista.get('token') != request.POST.get('token') or
+    if (not vista.get('token') or vista.get('token') != request.POST.get('token') or
             vista.get('usuario') != request.user.pk or vista.get('vence', 0) < time.time()):
         raise ErrorBorrador('La vista previa expiró. Cargue de nuevo el XML.')
     del request.session['borrador_mercancia_qa']
@@ -113,18 +108,17 @@ def ejecutar_prueba(request, contexto):
             raise ErrorBorrador('Ya hay un intento registrado. Revise en SAP antes de repetir.')
         intento.append(registro)
 
-    resultado = consultar_sap(conexion, vista['factura'], vista['opciones'],
-                               crear=True, antes_de_crear=reservar)
+    resultado = consultar_sap(conexion, vista['factura'], crear=True, antes_de_crear=reservar)
     registro = intento[0]
     registro.doc_entry = resultado['DocEntry']
     registro.save(update_fields=['doc_entry'])
     contexto['resultado'] = resultado
 
 
-def consultar_sap(conexion, factura, opciones, crear, antes_de_crear=None):
+def consultar_sap(conexion, factura, crear, antes_de_crear=None):
     datos = list(factura)
     datos[3] = [Decimal(valor) for valor in datos[3]]
-    argumentos = dict(opciones, crear=crear)
+    argumentos = {'crear': crear}
     with sesion_qa() as sesion:
         return procesar(sesion, *(conexion + (datos, argumentos)),
                         **{'antes_de_crear': antes_de_crear})

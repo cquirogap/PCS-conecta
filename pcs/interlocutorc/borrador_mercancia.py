@@ -31,6 +31,7 @@ def leer_factura(xml):
     if not all((numero, fecha, moneda, pedido)):
         raise ErrorBorrador('La factura debe incluir número, fecha, moneda y pedido.')
     cantidades = []
+    eanes = []
     for linea in factura.findall(aggregate + 'InvoiceLine'):
         try:
             cantidad = Decimal(linea.findtext(basic + 'InvoicedQuantity', ''))
@@ -39,12 +40,15 @@ def leer_factura(xml):
         if not cantidad.is_finite() or cantidad <= 0:
             raise ErrorBorrador('Todas las cantidades deben ser positivas y finitas.')
         cantidades.append(cantidad)
+        eanes.append(linea.findtext(aggregate + 'Item/' + aggregate +
+                                    'StandardItemIdentification/' + basic + 'ID', '').strip())
     if not cantidades:
         raise ErrorBorrador('La factura no contiene líneas.')
     vencimiento = factura.findtext(basic + 'DueDate', '').strip()
     if not vencimiento:
         vencimiento = factura.findtext(aggregate + 'PaymentMeans/' + basic + 'PaymentDueDate', '').strip()
-    return numero, fecha, moneda, cantidades, vencimiento, identificacion.text, identificacion.get('schemeID')
+    return (numero, fecha, moneda, cantidades, vencimiento, identificacion.text,
+            identificacion.get('schemeID'), pedido, eanes)
 
 
 def verificar_proveedor(factura, socio, proveedor):

@@ -4,7 +4,8 @@ import os
 import requests
 from requests.compat import urlparse
 
-from interlocutorc.borrador_mercancia import ErrorBorrador, preparar_borrador, verificar_proveedor
+from interlocutorc.borrador_mercancia import ErrorBorrador, preparar_borrador
+from interlocutorc.resolver_entrada_qa import identificar_entrada, socio_sap
 
 
 def configuracion_qa(sociedad_esperada=None):
@@ -62,14 +63,22 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
     if auth.status_code != 200 or not sesion.cookies.get('B1SESSION'):
         raise ErrorBorrador('Falló el inicio de sesión en SAP Calidad.')
     try:
-        proveedor = options['proveedor']
-        socio = leer("BusinessPartners('{}')".format(proveedor), {
-            '$select': 'CardCode,CardType,Valid,Frozen,FederalTaxID'})
-        verificar_proveedor(factura, socio, proveedor)
-        entrada = leer('PurchaseDeliveryNotes({})'.format(options['entrada']))
-        if entrada.get('DocEntry') != options['entrada']:
-            raise ErrorBorrador('SAP devolvió una referencia de entrada diferente a la solicitada.')
-        documento = preparar_borrador(factura, entrada, proveedor, options['linea_base'])
+        automatico = 'entrada' not in options
+        if automatico:
+            proveedor, entrada, lineas_base, hallazgo = identificar_entrada(leer, factura)
+        else:
+            proveedor = options['proveedor']
+            socio_sap(leer, factura, proveedor)
+            entrada = leer('PurchaseDeliveryNotes({})'.format(options['entrada']))
+            if entrada.get('DocEntry') != options['entrada']:
+                raise ErrorBorrador('SAP devolvió una referencia de entrada diferente a la solicitada.')
+            lineas_base = options['linea_base']
+        try:
+            documento = preparar_borrador(factura, entrada, proveedor, lineas_base)
+        except ErrorBorrador as error:
+            if automatico and not options['crear']:
+                return {'hallazgo': hallazgo, 'bloqueo': error.args[0]}
+            raise
         filtro = "CardCode eq '{}' and NumAtCard eq '{}'".format(
             documento['CardCode'].replace("'", "''"), documento['NumAtCard'].replace("'", "''"))
         for recurso in ('Drafts', 'PurchaseInvoices'):
@@ -82,6 +91,8 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
                                    'Revise {} (DocEntry {}).'.format(
                                        recurso, resultados[0].get('DocEntry')))
         if not options['crear']:
+            if automatico:
+                return {'hallazgo': hallazgo, 'documento': documento}
             return documento
         if antes_de_crear is not None:
             antes_de_crear(documento)
