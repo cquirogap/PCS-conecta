@@ -58,7 +58,7 @@ def identificar_entrada(leer, factura):
         candidatas = [fila for fila in recibidas
                       if (fila.get('CodigoEAN') or '').strip() == ean
                       and cantidad_sap(fila.get('CantRecibida')) == cantidad]
-        precios_sap = [(fila, cantidad_sap(fila.get('PrecioRecibido'))) for fila in candidatas]
+        precios_sap = [(fila, cantidad_sap(fila.get('PrecioRecibida'))) for fila in candidatas]
         candidatas = [fila for fila, precio_sap in precios_sap if precio_sap is not None
                       and abs(precio_sap - Decimal(precio)) < Decimal('0.000000001')]
         if len(candidatas) != 1:
@@ -91,8 +91,12 @@ def identificar_entrada(leer, factura):
     vinculos = []
     for ean, cantidad, referencia in zip(eanes, factura[3], referencias):
         articulo = referencia.get('ItemCode')
+        numero_linea = referencia.get('LineaEntrada')
         coincidencias = [linea for linea in lineas_sap if articulo and linea.get('ItemCode') == articulo
                          and cantidad_sap(linea.get('Quantity')) == cantidad]
+        if numero_linea is not None:
+            coincidencias = [linea for linea in coincidencias
+                             if str(linea.get('LineNum')) == str(numero_linea)]
         if len(coincidencias) != 1 or coincidencias[0].get('LineNum') is None:
             raise ErrorBorrador('No se pudo identificar una sola línea de entrada para el EAN {}.'.format(ean))
         linea = coincidencias[0]
