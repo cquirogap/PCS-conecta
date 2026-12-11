@@ -26,7 +26,17 @@
           <thead><tr><th>Línea en XML</th><th>EAN</th><th>Artículo SAP</th><th>Línea SAP</th><th>Cantidad</th><th>Estado en SAP</th></tr></thead>
           <tbody>
             {% for linea in hallazgo.lineas %}
-              <tr><td>{{ forloop.counter }}</td><td>{{ linea.ean }}</td><td>{{ linea.articulo }}</td><td>{{ linea.linea }}</td><td>{{ linea.cantidad }}</td><td>{{ linea.estado }}</td></tr>
+              <tr>
+                <td>{{ forloop.counter }}</td>
+                <td>{{ linea.ean }}</td>
+                <td>
+                  {% if linea.descripcion %}<strong>{{ linea.descripcion }}</strong><br>{% endif %}
+                  <span class="text-muted">{{ linea.articulo }}</span>
+                </td>
+                <td>{{ linea.linea }}</td>
+                <td>{{ linea.cantidad }}</td>
+                <td>{{ linea.estado }}</td>
+              </tr>
             {% endfor %}
           </tbody>
         </table>

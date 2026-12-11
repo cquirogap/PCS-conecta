@@ -101,7 +101,9 @@ def identificar_entrada(leer, factura):
             raise ErrorBorrador('No se pudo identificar una sola línea de entrada para el EAN {}.'.format(ean))
         linea = coincidencias[0]
         lineas_base.append(linea['LineNum'])
-        vinculos.append({'ean': ean, 'articulo': articulo, 'linea': linea['LineNum'],
+        vinculos.append({'ean': ean, 'articulo': articulo,
+                         'descripcion': (linea.get('ItemDescription') or '').strip(),
+                         'linea': linea['LineNum'],
                          'cantidad': format(cantidad, 'f'), 'saldo': linea.get('RemainingOpenQuantity'),
                          'estado': 'Abierta' if linea.get('LineStatus') == 'bost_Open' else 'Cerrada'})
     hallazgo = {'factura': factura[0], 'moneda': factura[2], 'pedido': pedido,
