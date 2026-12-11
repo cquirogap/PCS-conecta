@@ -12,14 +12,31 @@ def configuracion_qa(sociedad_esperada=None):
     sociedad = os.environ.get('CONECTA_PILOTO_SAP_COMPANY', '')
     usuario = os.environ.get('CONECTA_PILOTO_SAP_USER', '')
     clave = os.environ.get('CONECTA_PILOTO_SAP_PASSWORD', '')
+    if not any((base, sociedad, usuario, clave)):
+        from configuracion.views import IP_SAP, SAP_CRED
+        base = IP_SAP.rstrip('/')
+        sociedad = SAP_CRED.get('CompanyDB', '')
+        usuario = SAP_CRED.get('UserName', '')
+        clave = SAP_CRED.get('Password', '')
     url = urlparse(base)
     if not (url.scheme == 'https' and url.hostname and not url.username and
             not url.password and not url.query and not url.fragment and
             url.path in ('/b1s/v1', '/b1s/v2')):
         raise ErrorBorrador('Configure la URL HTTPS de Service Layer de Calidad.')
-    if not all((sociedad, usuario, clave)) or (sociedad_esperada and sociedad != sociedad_esperada):
+    if sociedad != 'PCS261202' or not all((usuario, clave)) or (
+            sociedad_esperada and sociedad != sociedad_esperada):
         raise ErrorBorrador('La sociedad indicada debe coincidir con la configuración del piloto de Calidad.')
     return base, sociedad, usuario, clave
+
+
+def sesion_qa():
+    sesion = requests.Session()
+    certificado = os.environ.get('CONECTA_PILOTO_SAP_CA')
+    if certificado:
+        sesion.verify = certificado
+    elif os.path.isfile('/etc/conecta-qa/sap-service-layer.pem'):
+        sesion.verify = '/etc/conecta-qa/sap-service-layer.pem'
+    return sesion
 
 
 def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_crear=None):

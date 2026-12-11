@@ -17,7 +17,7 @@ from django.views.decorators.http import require_http_methods
 
 from interlocutorc.borrador_mercancia import ErrorBorrador, leer_factura
 from interlocutorc.models import IntentoBorradorQA, Permisos, Usuarios_datos
-from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar
+from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar, sesion_qa
 
 
 class FormularioBorrador(forms.Form):
@@ -125,6 +125,6 @@ def consultar_sap(conexion, factura, opciones, crear, antes_de_crear=None):
     datos = list(factura)
     datos[3] = [Decimal(valor) for valor in datos[3]]
     argumentos = dict(opciones, crear=crear)
-    with requests.Session() as sesion:
+    with sesion_qa() as sesion:
         return procesar(sesion, *(conexion + (datos, argumentos)),
                         **{'antes_de_crear': antes_de_crear})

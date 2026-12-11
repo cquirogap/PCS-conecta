@@ -8,7 +8,7 @@ import requests
 from django.core.management.base import BaseCommand, CommandError
 
 from interlocutorc.borrador_mercancia import ErrorBorrador, leer_factura
-from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar
+from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar, sesion_qa
 
 
 class Command(BaseCommand):
@@ -34,7 +34,7 @@ class Command(BaseCommand):
             if len(xml) > 5 * 1024 * 1024:
                 raise CommandError('El XML supera el tamaño admitido por el piloto.')
             factura = leer_factura(xml)
-            with requests.Session() as sesion:
+            with sesion_qa() as sesion:
                 resultado = procesar(sesion, *(conexion + (factura, options)))
             self.stdout.write(json.dumps(resultado, indent=2))
         except ErrorBorrador as error:
