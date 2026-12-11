@@ -82,13 +82,14 @@ def verificar_proveedor(factura, socio, proveedor):
         raise ErrorBorrador('El código SAP no identifica un proveedor activo con el NIT del XML.')
 
 
-def preparar_borrador(factura, entrada, proveedor, lineas_base):
+def preparar_borrador(factura, entrada, proveedor, lineas_base, moneda_entrada_iso=None):
     numero, fecha, moneda, cantidades, vencimiento = factura[:5]
     if entrada.get('CardCode') != proveedor:
         raise ErrorBorrador('El proveedor de la entrada no coincide con el proveedor verificado.')
     if entrada.get('Cancelled') != 'tNO' or entrada.get('DocumentStatus') != 'bost_Open':
         raise ErrorBorrador('La entrada debe estar abierta y vigente.')
-    if entrada.get('DocCurrency') != moneda:
+    moneda_sap = entrada.get('DocCurrency')
+    if not moneda_sap or moneda not in (moneda_sap, moneda_entrada_iso):
         raise ErrorBorrador('La moneda del XML no coincide con la entrada.')
     if len(cantidades) != len(lineas_base) or len(set(lineas_base)) != len(lineas_base):
         raise ErrorBorrador('Indique una línea base distinta por cada línea del XML.')
@@ -107,7 +108,7 @@ def preparar_borrador(factura, entrada, proveedor, lineas_base):
         lineas.append({'BaseType': 20, 'BaseEntry': entrada['DocEntry'],
                        'BaseLine': numero_linea, 'Quantity': format(cantidad, 'f')})
     documento = {'DocObjectCode': '18', 'CardCode': proveedor, 'NumAtCard': numero,
-                 'TaxDate': fecha, 'DocCurrency': moneda, 'DocumentLines': lineas}
+                 'TaxDate': fecha, 'DocCurrency': moneda_sap, 'DocumentLines': lineas}
     if vencimiento:
         documento['DocDueDate'] = vencimiento
     return documento

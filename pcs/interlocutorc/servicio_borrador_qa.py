@@ -74,7 +74,15 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
                 raise ErrorBorrador('SAP devolvió una referencia de entrada diferente a la solicitada.')
             lineas_base = options['linea_base']
         try:
-            documento = preparar_borrador(factura, entrada, proveedor, lineas_base)
+            moneda_sap = entrada.get('DocCurrency')
+            moneda_iso = None
+            if (entrada.get('DocumentStatus') == 'bost_Open' and moneda_sap and
+                    moneda_sap != factura[2]):
+                moneda = leer("Currencies('{}')".format(moneda_sap.replace("'", "''")),
+                              {'$select': 'Code,DocumentsCode'})
+                if moneda.get('Code') == moneda_sap:
+                    moneda_iso = moneda.get('DocumentsCode')
+            documento = preparar_borrador(factura, entrada, proveedor, lineas_base, moneda_iso)
         except ErrorBorrador as error:
             if automatico and not options['crear']:
                 return {'hallazgo': hallazgo, 'bloqueo': error.args[0]}
