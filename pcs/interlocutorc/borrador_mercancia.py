@@ -1,11 +1,19 @@
 # -*- coding: utf-8 -*-
 """Piloto de factura de proveedor vinculada a una entrada de compras."""
 from decimal import Decimal, InvalidOperation
+import re
 from xml.etree import ElementTree
 
 
 class ErrorBorrador(ValueError):
     pass
+
+
+def decimal_xml(valor):
+    valor = (valor or '').strip()
+    if not re.match(r'^[+-]?(?:[0-9]{1,20}(?:\.[0-9]{0,12})?|\.[0-9]{1,12})\Z', valor):
+        raise InvalidOperation()
+    return Decimal(valor)
 
 
 def leer_factura(xml):
@@ -32,9 +40,10 @@ def leer_factura(xml):
         raise ErrorBorrador('La factura debe incluir número, fecha, moneda y pedido.')
     cantidades = []
     eanes = []
+    precios = []
     for linea in factura.findall(aggregate + 'InvoiceLine'):
         try:
-            cantidad = Decimal(linea.findtext(basic + 'InvoicedQuantity', ''))
+            cantidad = decimal_xml(linea.findtext(basic + 'InvoicedQuantity', ''))
         except InvalidOperation:
             raise ErrorBorrador('El XML contiene una cantidad inválida.')
         if not cantidad.is_finite() or cantidad <= 0:
@@ -42,13 +51,20 @@ def leer_factura(xml):
         cantidades.append(cantidad)
         eanes.append(linea.findtext(aggregate + 'Item/' + aggregate +
                                     'StandardItemIdentification/' + basic + 'ID', '').strip())
+        precio = linea.findtext(aggregate + 'Price/' + basic + 'PriceAmount', '').strip()
+        try:
+            valor = decimal_xml(precio) if precio else decimal_xml(
+                linea.findtext(basic + 'LineExtensionAmount', '')) / cantidad
+            precios.append(format(valor, 'f') if valor.is_finite() else None)
+        except InvalidOperation:
+            precios.append(None)
     if not cantidades:
         raise ErrorBorrador('La factura no contiene líneas.')
     vencimiento = factura.findtext(basic + 'DueDate', '').strip()
     if not vencimiento:
         vencimiento = factura.findtext(aggregate + 'PaymentMeans/' + basic + 'PaymentDueDate', '').strip()
     return (numero, fecha, moneda, cantidades, vencimiento, identificacion.text,
-            identificacion.get('schemeID'), pedido, eanes)
+            identificacion.get('schemeID'), pedido, eanes, precios)
 
 
 def verificar_proveedor(factura, socio, proveedor):

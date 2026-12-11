@@ -27,19 +27,22 @@ def socio_sap(leer, factura, proveedor):
 
 def cantidad_sap(valor):
     try:
-        return Decimal(str(valor))
+        numero = Decimal(str(valor))
+        return numero if numero.is_finite() else None
     except (InvalidOperation, ValueError):
         return None
 
 
 def identificar_entrada(leer, factura):
-    pedido, eanes = factura[7:]
+    pedido, eanes, precios = factura[7:]
     if not re.match(r'^[0-9]{1,15}\Z', pedido):
         raise ErrorBorrador('El pedido del XML debe ser un número válido de SAP.')
     if any(not re.match(r'^[0-9]{8,14}\Z', ean) for ean in eanes):
         raise ErrorBorrador('Cada línea del XML debe tener un EAN válido para buscar su entrada.')
     if len(set(eanes)) != len(eanes):
         raise ErrorBorrador('El XML repite un EAN. La prueba necesita una correspondencia única por línea.')
+    if any(precio is None for precio in precios):
+        raise ErrorBorrador('El XML debe informar el precio unitario o el importe neto de cada línea.')
 
     pedidos = filas_sap(leer, "SQLQueries('ApiConsultaPedido')/List", {'pedido': str(int(pedido))})
     proveedores = {fila.get('CodigoProveedor') for fila in pedidos}
@@ -51,15 +54,20 @@ def identificar_entrada(leer, factura):
                          {'pedido': str(int(pedido)), 'code_proveedor': "'{}'".format(proveedor)})
 
     referencias = []
-    for ean, cantidad in zip(eanes, factura[3]):
+    for ean, cantidad, precio in zip(eanes, factura[3], precios):
         candidatas = [fila for fila in recibidas
                       if (fila.get('CodigoEAN') or '').strip() == ean
                       and cantidad_sap(fila.get('CantRecibida')) == cantidad]
+        precios_sap = [(fila, cantidad_sap(fila.get('PrecioRecibido'))) for fila in candidatas]
+        candidatas = [fila for fila, precio_sap in precios_sap if precio_sap is not None
+                      and abs(precio_sap - Decimal(precio)) < Decimal('0.000000001')]
         if len(candidatas) != 1:
             raise ErrorBorrador(
-                'EAN {}. SAP devolvió {} coincidencias para la cantidad {}. '
-                'Se necesita una coincidencia por línea.'.format(ean, len(candidatas), cantidad))
+                'EAN {}. SAP devolvió {} coincidencias para la cantidad {} y el precio {} del XML. '
+                'Se necesita una coincidencia por línea.'.format(ean, len(candidatas), cantidad, precio))
         referencias.append(candidatas[0])
+    if len(referencias) != len(recibidas):
+        raise ErrorBorrador('La consulta de entrada trae productos adicionales a los del XML.')
 
     numeros = {str(fila.get('EntradaMercancia')) for fila in referencias}
     if len(numeros) != 1:
