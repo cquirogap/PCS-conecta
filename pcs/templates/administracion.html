@@ -19,11 +19,6 @@
     {% endif %}
 </section>
 <br>
-{% if user.is_staff %}
-<section class="content" style="min-height: 0">
-    <a class="btn btn-primary" href="{% url 'piloto-borrador-mercancia' %}">Prueba de borrador SAP</a>
-</section>
-{% endif %}
 
 {% if   permiso_usuario.empresa.tipo != 'Cadena'  %}
 <div class="col-md-12">

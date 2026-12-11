@@ -218,6 +218,13 @@
       {% else %}
       <ul class="sidebar-menu">
         <li class="header">BARRA DE NAVEGACION</li>
+        {% if user.is_staff %}
+        <li>
+          <a href="{% url 'piloto-borrador-mercancia' %}">
+            <i class="fa fa-exchange"></i> <span>Integración factura SAP</span>
+          </a>
+        </li>
+        {% endif %}
         {% if permiso_usuario.atencion == 3 or permiso_usuario.atencion == 2 or permiso_usuario.admin == 1 %}
         <li class="treeview">
           <a href="#">
