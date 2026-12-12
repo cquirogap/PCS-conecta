@@ -36,6 +36,7 @@ class HistorialBorradorQA(models.Model):
     proveedor_sap = models.CharField(max_length=32, blank=True)
     entrada_sap = models.CharField(max_length=64, blank=True)
     numero_sap = models.PositiveIntegerField(null=True, blank=True)
+    comparacion_impuestos = models.TextField(blank=True)
 
 
 class Permisos(models.Model):

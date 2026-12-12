@@ -139,7 +139,11 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
             raise ErrorBorrador('SAP respondió sin DocEntry. Busque el borrador antes de repetir.')
         confirmado = {k: resultado.get(k) for k in ('DocEntry', 'DocNum', 'DocTotal')}
         if options.get('tipo') != 'servicio' and len(factura) > 10:
-            confirmado['aviso_impuestos'] = comparar_impuestos(factura[10], resultado, documento)
+            comparacion = comparar_impuestos(factura[10], resultado, documento,
+                                            incluir_coincidencias=True)
+            confirmado['comparacion_impuestos'] = comparacion
+            if comparacion.get('incompleto') or comparacion.get('hay_diferencias'):
+                confirmado['aviso_impuestos'] = comparacion
         return confirmado
     finally:
         try:

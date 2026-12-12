@@ -11,6 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Q
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
+from django.core.serializers.json import DjangoJSONEncoder
 from django.http import HttpResponseForbidden
 from django.shortcuts import render
 from django.utils.encoding import force_text
@@ -98,6 +99,13 @@ def cargar_historial(request, contexto):
     except (EmptyPage, PageNotAnInteger):
         pagina = historial.page(1)
     parametros = request.GET.copy()
+    seleccion = parametros.pop('impuestos', [''])[-1]
+    if seleccion and len(seleccion) <= 10 and all(c in '0123456789' for c in seleccion):
+        intento = next((fila for fila in pagina if str(fila.pk) == seleccion), None)
+        if intento and intento.comparacion_impuestos:
+            contexto.update(comparacion_guardada=json.loads(intento.comparacion_impuestos),
+                            intento_impuestos=intento)
+    contexto['consulta_impuestos'] = parametros.urlencode()
     parametros.pop('pagina', None)
     contexto.update(historial=pagina, buscar=consulta, tipo_filtro=tipo, estado_filtro=estado,
                     tipos_historial=TIPOS_FACTURA, estados_historial=ESTADOS_HISTORIAL,
@@ -189,7 +197,11 @@ def ejecutar_prueba(request, contexto):
         historial.numero_sap = resultado.get('DocNum')
         if resultado.get('aviso_impuestos'):
             historial.detalle = 'Revise los impuestos del borrador en SAP.'
-        historial.save(update_fields=['estado', 'doc_entry', 'numero_sap', 'detalle'])
+        if resultado.get('comparacion_impuestos') is not None:
+            historial.comparacion_impuestos = json.dumps(
+                resultado['comparacion_impuestos'], cls=DjangoJSONEncoder)
+        historial.save(update_fields=['estado', 'doc_entry', 'numero_sap', 'detalle',
+                                       'comparacion_impuestos'])
     contexto['resultado'] = resultado
 
 

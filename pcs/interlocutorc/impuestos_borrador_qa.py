@@ -39,7 +39,7 @@ def numero(valor):
     return None
 
 
-def comparar_impuestos(xml, borrador, documento):
+def comparar_impuestos(xml, borrador, documento, incluir_coincidencias=False):
     extranjera = xml.get('moneda', 'COP') != 'COP'
     recibidas = borrador.get('DocumentLines')
     enviadas = documento['DocumentLines']
@@ -127,12 +127,12 @@ def comparar_impuestos(xml, borrador, documento):
                         'importe': suma[1], 'codigo_sap': '', 'base': None, 'tasa': None})
             suma[0] = valor
     diferencias = {fila['codigo'] for fila in filas if fila['diferencia']}
-    if not diferencias:
+    if not diferencias and not incluir_coincidencias:
         return None
     orden = sorted(totales, key=lambda codigo: (codigo not in diferencias, codigo))
     resumen = [{'codigo': codigo, 'nombre': totales[codigo][2],
                 'xml': totales[codigo][0], 'sap': totales[codigo][1],
                 'diferencia': codigo in diferencias} for codigo in orden]
-    return {'filas': filas, 'totales': resumen,
+    return {'filas': filas, 'totales': resumen, 'hay_diferencias': bool(diferencias),
             'moneda': xml.get('moneda') or documento['DocCurrency'], 'factura': documento['NumAtCard'],
             'entradas': sorted({l['BaseEntry'] for l in enviadas})}
