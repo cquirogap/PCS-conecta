@@ -1,10 +1,10 @@
 {% extends 'admin_base.html' %}
 {% block content %}
 <section class="content-header">
-  <h1>Integración factura SAP <small>Borrador de mercancía en Calidad</small></h1>
+  <h1>Integración factura SAP <small>Borradores en Calidad</small></h1>
 </section>
 <section class="content">
-  <p>Sube el XML de una factura de mercancía. Conecta buscará en SAP Calidad el proveedor y la entrada para que revises el resultado antes de crear el borrador.</p>
+  <p>Selecciona el tipo de factura y sube el XML. Revisa los datos antes de crear el borrador en SAP Calidad.</p>
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   {% if resultado %}
     <div class="alert alert-success" role="status">
@@ -18,6 +18,18 @@
     <div class="box box-info">
       <div class="box-header with-border"><h2 class="box-title">Vista previa</h2></div>
       <div class="box-body">
+        {% if hallazgo.tipo == 'servicio' %}
+        <p>Factura <strong>{{ hallazgo.factura }}</strong>, proveedor {{ hallazgo.proveedor }}, moneda {{ hallazgo.moneda }}, sociedad {{ sociedad }}.</p>
+        <p>Servicios sin pedido. El operador puede completar los datos del borrador en SAP.</p>
+        <table class="table table-striped">
+          <thead><tr><th>Línea en XML</th><th>Descripción del servicio</th><th>Importe neto</th></tr></thead>
+          <tbody>
+            {% for linea in hallazgo.lineas %}
+              <tr><td>{{ forloop.counter }}</td><td>{{ linea.descripcion }}</td><td>{{ linea.importe }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
         <p>Factura <strong>{{ hallazgo.factura }}</strong>, pedido {{ hallazgo.pedido }}, proveedor {{ hallazgo.proveedor }}, moneda {{ hallazgo.moneda }}.</p>
         <p>Entrada SAP <strong>{{ hallazgo.numero_entrada }}</strong>, identificador interno {{ hallazgo.doc_entry }}, sociedad {{ sociedad }}.</p>
         {% if bloqueo %}<div class="alert alert-warning" role="alert">{{ bloqueo }} El borrador no se puede crear con esta entrada.</div>{% endif %}
@@ -41,6 +53,7 @@
           </tbody>
         </table>
         </div>
+        {% endif %}
         {% if token %}
         <form method="post">
           {% csrf_token %}

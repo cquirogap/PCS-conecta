@@ -4,6 +4,10 @@ from decimal import Decimal, InvalidOperation
 import re
 from xml.etree import ElementTree
 
+INVOICE_NS = '{urn:oasis:names:specification:ubl:schema:xsd:Invoice-2}'
+BASIC_NS = '{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}'
+AGGREGATE_NS = '{urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2}'
+
 
 class ErrorBorrador(ValueError):
     pass
@@ -16,18 +20,21 @@ def decimal_xml(valor):
     return Decimal(valor)
 
 
-def leer_factura(xml):
+def raiz_factura(xml):
     if b'<!DOCTYPE' in xml.upper() or b'<!ENTITY' in xml.upper() or b'\x00' in xml:
         raise ErrorBorrador('Se requiere un XML UBL sin declaraciones de entidades.')
     try:
         factura = ElementTree.fromstring(xml)
     except ElementTree.ParseError:
         raise ErrorBorrador('El XML no es válido.')
-    invoice_ns = '{urn:oasis:names:specification:ubl:schema:xsd:Invoice-2}'
-    basic = '{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}'
-    aggregate = '{urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2}'
-    if factura.tag != invoice_ns + 'Invoice':
+    if factura.tag != INVOICE_NS + 'Invoice':
         raise ErrorBorrador('El piloto acepta únicamente una factura UBL directa.')
+    return factura
+
+
+def leer_factura(xml):
+    factura = raiz_factura(xml)
+    basic, aggregate = BASIC_NS, AGGREGATE_NS
     numero = factura.findtext(basic + 'ID', '').strip()
     fecha = factura.findtext(basic + 'IssueDate', '').strip()
     moneda = factura.findtext(basic + 'DocumentCurrencyCode', '').strip()
@@ -67,18 +74,18 @@ def leer_factura(xml):
             identificacion.get('schemeID'), pedido, eanes, precios)
 
 
-def verificar_proveedor(factura, socio, proveedor):
-    def normalizar(nit):
-        return ''.join(c for c in nit if c in '0123456789')
+def normalizar_nit(nit):
+    return ''.join(c for c in nit if c in '0123456789')
 
-    nit = normalizar(factura[5])
-    dv = factura[6]
+
+def verificar_proveedor(nit, dv, socio, proveedor):
+    nit = normalizar_nit(nit)
     identificaciones = {nit}
     if dv and len(dv) == 1 and dv in '0123456789':
         identificaciones.add(nit + dv)
     if (not nit or socio.get('CardCode') != proveedor or socio.get('CardType') != 'cSupplier' or
             socio.get('Valid') != 'tYES' or socio.get('Frozen') != 'tNO' or
-            normalizar(socio.get('FederalTaxID') or '') not in identificaciones):
+            normalizar_nit(socio.get('FederalTaxID') or '') not in identificaciones):
         raise ErrorBorrador('El código SAP no identifica un proveedor activo con el NIT del XML.')
 
 

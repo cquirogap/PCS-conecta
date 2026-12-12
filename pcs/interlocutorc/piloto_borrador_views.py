@@ -17,18 +17,25 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from interlocutorc.borrador_mercancia import ErrorBorrador, leer_factura
+from interlocutorc.borrador_servicios_qa import leer_factura_servicio
 from interlocutorc.models import IntentoBorradorQA, Permisos, Usuarios_datos
 from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar, sesion_qa
 
 
 class FormularioBorrador(forms.Form):
+    tipo = forms.ChoiceField(label='Tipo de factura', initial='mercancia',
+                             choices=(('mercancia', 'Mercancía con pedido'),
+                                      ('servicio', 'Servicios sin pedido')))
     xml = forms.FileField(label='Factura XML')
 
     def leer(self):
         xml = self.cleaned_data['xml']
         if xml.size > 5 * 1024 * 1024:
             raise ErrorBorrador('El XML supera el tamaño admitido por el piloto.')
-        factura = list(leer_factura(xml.read()))
+        contenido = xml.read()
+        if self.cleaned_data['tipo'] == 'servicio':
+            return leer_factura_servicio(contenido)
+        factura = list(leer_factura(contenido))
         factura[3] = [format(cantidad, 'f') for cantidad in factura[3]]
         return factura
 
@@ -67,8 +74,9 @@ def ejecutar_prueba(request, contexto):
         if not formulario.is_valid():
             return
         factura = formulario.leer()
+        tipo = formulario.cleaned_data['tipo']
         conexion = configuracion_qa()
-        resultado = consultar_sap(conexion, factura, crear=False)
+        resultado = consultar_sap(conexion, factura, tipo, crear=False)
         contexto.update(hallazgo=resultado['hallazgo'], sociedad=conexion[1])
         if resultado.get('bloqueo'):
             contexto['bloqueo'] = force_text(resultado['bloqueo'])
@@ -77,7 +85,7 @@ def ejecutar_prueba(request, contexto):
         token = uuid.uuid4().hex
         request.session['borrador_mercancia_qa'] = {
             'token': token, 'vence': time.time() + 600, 'usuario': request.user.pk,
-            'sociedad': conexion[1], 'factura': factura,
+            'sociedad': conexion[1], 'factura': factura, 'tipo': tipo,
             'documento': documento,
         }
         contexto.update(documento=documento, token=token, sociedad=conexion[1])
@@ -108,17 +116,20 @@ def ejecutar_prueba(request, contexto):
             raise ErrorBorrador('Ya hay un intento registrado. Revise en SAP antes de repetir.')
         intento.append(registro)
 
-    resultado = consultar_sap(conexion, vista['factura'], crear=True, antes_de_crear=reservar)
+    resultado = consultar_sap(conexion, vista['factura'], vista.get('tipo', 'mercancia'),
+                               crear=True, antes_de_crear=reservar)
     registro = intento[0]
     registro.doc_entry = resultado['DocEntry']
     registro.save(update_fields=['doc_entry'])
     contexto['resultado'] = resultado
 
 
-def consultar_sap(conexion, factura, crear, antes_de_crear=None):
-    datos = list(factura)
-    datos[3] = [Decimal(valor) for valor in datos[3]]
-    argumentos = {'crear': crear}
+def consultar_sap(conexion, factura, tipo, crear, antes_de_crear=None):
+    datos = factura
+    if tipo == 'mercancia':
+        datos = list(factura)
+        datos[3] = [Decimal(valor) for valor in datos[3]]
+    argumentos = {'crear': crear, 'tipo': tipo}
     with sesion_qa() as sesion:
         return procesar(sesion, *(conexion + (datos, argumentos)),
                         **{'antes_de_crear': antes_de_crear})

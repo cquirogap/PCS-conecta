@@ -5,6 +5,7 @@ import requests
 from requests.compat import urlparse
 
 from interlocutorc.borrador_mercancia import ErrorBorrador, preparar_borrador
+from interlocutorc.borrador_servicios_qa import preparar_servicio
 from interlocutorc.resolver_entrada_qa import identificar_entrada, socio_sap
 
 
@@ -64,29 +65,24 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
         raise ErrorBorrador('Falló el inicio de sesión en SAP Calidad.')
     try:
         automatico = 'entrada' not in options
-        if automatico:
-            proveedor, entrada, lineas_base, hallazgo = identificar_entrada(leer, factura)
+        if options.get('tipo') == 'servicio':
+            documento, hallazgo = preparar_servicio(leer, factura)
         else:
-            proveedor = options['proveedor']
-            socio_sap(leer, factura, proveedor)
-            entrada = leer('PurchaseDeliveryNotes({})'.format(options['entrada']))
-            if entrada.get('DocEntry') != options['entrada']:
-                raise ErrorBorrador('SAP devolvió una referencia de entrada diferente a la solicitada.')
-            lineas_base = options['linea_base']
-        try:
-            moneda_sap = entrada.get('DocCurrency')
-            moneda_iso = None
-            if (entrada.get('DocumentStatus') == 'bost_Open' and moneda_sap and
-                    moneda_sap != factura[2]):
-                moneda = leer("Currencies('{}')".format(moneda_sap.replace("'", "''")),
-                              {'$select': 'Code,DocumentsCode'})
-                if moneda.get('Code') == moneda_sap:
-                    moneda_iso = moneda.get('DocumentsCode')
-            documento = preparar_borrador(factura, entrada, proveedor, lineas_base, moneda_iso)
-        except ErrorBorrador as error:
-            if automatico and not options['crear']:
-                return {'hallazgo': hallazgo, 'bloqueo': error.args[0]}
-            raise
+            if automatico:
+                proveedor, entrada, lineas_base, hallazgo = identificar_entrada(leer, factura)
+            else:
+                proveedor = options['proveedor']
+                socio_sap(leer, factura, proveedor)
+                entrada = leer('PurchaseDeliveryNotes({})'.format(options['entrada']))
+                if entrada.get('DocEntry') != options['entrada']:
+                    raise ErrorBorrador('SAP devolvió una referencia de entrada diferente a la solicitada.')
+                lineas_base = options['linea_base']
+            try:
+                documento = preparar_mercancia(leer, factura, entrada, proveedor, lineas_base)
+            except ErrorBorrador as error:
+                if automatico and not options['crear']:
+                    return {'hallazgo': hallazgo, 'bloqueo': error.args[0]}
+                raise
         filtro = "CardCode eq '{}' and NumAtCard eq '{}'".format(
             documento['CardCode'].replace("'", "''"), documento['NumAtCard'].replace("'", "''"))
         for recurso in ('Drafts', 'PurchaseInvoices'):
@@ -123,3 +119,14 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
             solicitar('POST', 'Logout')
         except requests.RequestException:
             pass
+
+
+def preparar_mercancia(leer, factura, entrada, proveedor, lineas_base):
+    moneda_sap = entrada.get('DocCurrency')
+    moneda_iso = None
+    if entrada.get('DocumentStatus') == 'bost_Open' and moneda_sap and moneda_sap != factura[2]:
+        moneda = leer("Currencies('{}')".format(moneda_sap.replace("'", "''")),
+                      {'$select': 'Code,DocumentsCode'})
+        if moneda.get('Code') == moneda_sap:
+            moneda_iso = moneda.get('DocumentsCode')
+    return preparar_borrador(factura, entrada, proveedor, lineas_base, moneda_iso)

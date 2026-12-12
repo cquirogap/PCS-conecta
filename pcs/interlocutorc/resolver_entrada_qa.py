@@ -21,7 +21,7 @@ def socio_sap(leer, factura, proveedor):
         raise ErrorBorrador('El pedido no devolvió un código de proveedor válido.')
     socio = leer("BusinessPartners('{}')".format(proveedor), {
         '$select': 'CardCode,CardType,Valid,Frozen,FederalTaxID'})
-    verificar_proveedor(factura, socio, proveedor)
+    verificar_proveedor(factura[5], factura[6], socio, proveedor)
     return socio
 
 
