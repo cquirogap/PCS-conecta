@@ -21,8 +21,9 @@
   {% endif %}
   {% with aviso=resultado.aviso_impuestos %}
   {% if aviso %}
-    <div class="alert alert-warning" role="status">
-      <strong>Revisión de impuestos en SAP</strong>
+    <div class="box box-default">
+      <div class="box-header with-border"><h2 class="box-title">Revisión de impuestos en SAP</h2></div>
+      <div class="box-body">
       {% if aviso.incompleto %}
         <p>SAP creó el borrador sin devolver el detalle necesario para comparar sus impuestos. Revísalos en SAP antes de contabilizar.</p>
       {% else %}
@@ -30,10 +31,28 @@
         <p>El borrador conserva los impuestos aplicados por SAP. Revisa las diferencias y haz los ajustes en SAP antes de contabilizar.</p>
         <div class="table-responsive">
           <table class="table table-condensed">
+            <caption>Totales por impuesto en {{ aviso.moneda }}</caption>
+            <thead><tr><th scope="col">Tributo</th><th scope="col">XML</th><th scope="col">SAP</th><th scope="col">Comparación</th></tr></thead>
+            <tbody>
+              {% for tributo in aviso.totales %}
+              <tr{% if tributo.diferencia %} class="active"{% endif %}>
+                <th scope="row">{{ tributo.nombre }} ({{ tributo.codigo }})</th>
+                <td>{{ tributo.xml|default_if_none:"No informado" }}</td>
+                <td>{{ tributo.sap|default_if_none:"No informado" }}</td>
+                <td>{% if tributo.diferencia %}<strong>Revisar</strong>{% else %}Coincide{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <details>
+          <summary>Ver detalle de impuestos</summary>
+        <div class="table-responsive">
+          <table class="table table-condensed">
             <thead><tr><th>Línea XML</th><th>Impuesto del XML</th><th>Impuesto aplicado por SAP</th><th>Diferencia SAP menos XML</th></tr></thead>
             <tbody>
               {% for fila in aviso.filas %}
-              <tr{% if fila.diferencia %} class="warning"{% endif %}>
+              <tr{% if fila.diferencia %} class="active"{% endif %}>
                 <td>{{ fila.linea }}</td>
                 <td>{% if fila.xml %}{{ fila.xml.nombre }} ({{ fila.xml.codigo }})<br>
                   Base {{ fila.xml.base|default_if_none:"No informada" }} ·
@@ -47,24 +66,33 @@
               {% endfor %}
             </tbody>
           </table>
-          <table class="table table-condensed">
-            <caption>Totales por impuesto en {{ aviso.moneda }}</caption>
-            <thead><tr><th>Tributo</th><th>XML</th><th>SAP</th></tr></thead>
-            <tbody>{% for codigo, xml, sap, nombre in aviso.totales %}
-              <tr><td>{{ nombre }} ({{ codigo }})</td><td>{{ xml|default_if_none:"No informado" }}</td><td>{{ sap|default_if_none:"No informado" }}</td></tr>
-            {% endfor %}</tbody>
-          </table>
         </div>
+        </details>
       {% endif %}
+      </div>
     </div>
   {% endif %}
   {% endwith %}
   {% if hallazgo %}
     <div class="box box-info">
-      <div class="box-header with-border"><h2 class="box-title">Vista previa</h2></div>
+      <div class="box-header with-border">
+        <p class="text-muted">Vista previa · {% if hallazgo.tipo == 'servicio' %}De servicio{% else %}Con pedido{% endif %}</p>
+        <h2 class="box-title">Factura {{ hallazgo.factura }}</h2>
+      </div>
       <div class="box-body">
+        <div class="row">
+          <dl class="col-sm-4"><dt>Proveedor SAP</dt><dd>{{ hallazgo.proveedor }}</dd></dl>
+          <dl class="col-sm-4"><dt>Moneda</dt><dd>{{ hallazgo.moneda }}</dd></dl>
+          <dl class="col-sm-4"><dt>Sociedad</dt><dd>{{ sociedad }}</dd></dl>
+        </div>
+        {% if hallazgo.tipo != 'servicio' %}
+        <div class="row">
+          <dl class="col-sm-4"><dt>Pedido</dt><dd>{{ hallazgo.pedido }}</dd></dl>
+          <dl class="col-sm-4"><dt>Entrada SAP</dt><dd>{{ hallazgo.numero_entrada }}</dd></dl>
+          <dl class="col-sm-4"><dt>ID interno de la entrada</dt><dd>{{ hallazgo.doc_entry }}</dd></dl>
+        </div>
+        {% endif %}
         {% if hallazgo.tipo == 'servicio' %}
-        <p>Factura <strong>{{ hallazgo.factura }}</strong>, proveedor {{ hallazgo.proveedor }}, moneda {{ hallazgo.moneda }}, sociedad {{ sociedad }}.</p>
         <p>Factura de servicio. El operador puede completar los datos del borrador en SAP.</p>
         <table class="table table-striped">
           <thead><tr><th>Línea en XML</th><th>Descripción del servicio</th><th>Importe neto</th></tr></thead>
@@ -75,8 +103,6 @@
           </tbody>
         </table>
         {% else %}
-        <p>Factura <strong>{{ hallazgo.factura }}</strong>, pedido {{ hallazgo.pedido }}, proveedor {{ hallazgo.proveedor }}, moneda {{ hallazgo.moneda }}.</p>
-        <p>Entrada SAP <strong>{{ hallazgo.numero_entrada }}</strong>, identificador interno {{ hallazgo.doc_entry }}, sociedad {{ sociedad }}.</p>
         {% if bloqueo %}<div class="alert alert-warning" role="alert">{{ bloqueo }} El borrador no se puede crear con esta entrada.</div>{% endif %}
         <div class="table-responsive">
         <table class="table table-striped">

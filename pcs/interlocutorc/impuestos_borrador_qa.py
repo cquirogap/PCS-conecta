@@ -69,7 +69,7 @@ def comparar_impuestos(xml, borrador, documento):
                       (tasa_xml is not None and tasa_sap is not None and tasa_xml != tasa_sap) or
                       (base_xml is not None and base_sap is not None and
                        abs(base_xml - base_sap) >= Decimal('0.01')))
-        filas.append({'linea': linea, 'xml': declarado, 'sap': sap, 'delta': delta,
+        filas.append({'codigo': codigo, 'linea': linea, 'xml': declarado, 'sap': sap, 'delta': delta,
                       'diferencia': diferencia})
 
     for indice, base in enumerate(enviadas):
@@ -126,8 +126,13 @@ def comparar_impuestos(xml, borrador, documento):
                 agregar('Documento', tributo, {'codigo': codigo, 'nombre': tributo['nombre'],
                         'importe': suma[1], 'codigo_sap': '', 'base': None, 'tasa': None})
             suma[0] = valor
-    if not any(fila['diferencia'] for fila in filas):
+    diferencias = {fila['codigo'] for fila in filas if fila['diferencia']}
+    if not diferencias:
         return None
-    return {'filas': filas, 'totales': [tuple([k] + totales[k]) for k in sorted(totales)],
+    orden = sorted(totales, key=lambda codigo: (codigo not in diferencias, codigo))
+    resumen = [{'codigo': codigo, 'nombre': totales[codigo][2],
+                'xml': totales[codigo][0], 'sap': totales[codigo][1],
+                'diferencia': codigo in diferencias} for codigo in orden]
+    return {'filas': filas, 'totales': resumen,
             'moneda': xml.get('moneda') or documento['DocCurrency'], 'factura': documento['NumAtCard'],
             'entradas': sorted({l['BaseEntry'] for l in enviadas})}
