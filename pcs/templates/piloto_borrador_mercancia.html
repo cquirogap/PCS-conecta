@@ -14,6 +14,46 @@
       {% if resultado.DocTotal != None %}Total calculado por SAP {{ resultado.DocTotal }}.{% endif %}
     </div>
   {% endif %}
+  {% with aviso=resultado.aviso_impuestos %}
+  {% if aviso %}
+    <div class="alert alert-warning" role="status">
+      <strong>Revisión de impuestos en SAP</strong>
+      {% if aviso.incompleto %}
+        <p>SAP creó el borrador sin devolver el detalle necesario para comparar sus impuestos. Revísalos en SAP antes de contabilizar.</p>
+      {% else %}
+        <p>Factura {{ aviso.factura }} · Entrada SAP (DocEntry) {{ aviso.entradas|join:", " }} · Borrador {{ resultado.DocEntry }} · {{ aviso.moneda }}.</p>
+        <p>El borrador conserva los impuestos aplicados por SAP. Revisa las diferencias y haz los ajustes en SAP antes de contabilizar.</p>
+        <div class="table-responsive">
+          <table class="table table-condensed">
+            <thead><tr><th>Línea XML</th><th>Impuesto del XML</th><th>Impuesto aplicado por SAP</th><th>Diferencia SAP menos XML</th></tr></thead>
+            <tbody>
+              {% for fila in aviso.filas %}
+              <tr{% if fila.diferencia %} class="warning"{% endif %}>
+                <td>{{ fila.linea }}</td>
+                <td>{% if fila.xml %}{{ fila.xml.nombre }} ({{ fila.xml.codigo }})<br>
+                  Base {{ fila.xml.base|default_if_none:"No informada" }} ·
+                  {% if fila.xml.por_unidad %}Por unidad {{ fila.xml.por_unidad }}{% else %}Tarifa {{ fila.xml.tasa }} %{% endif %}
+                  <br>Importe {{ fila.xml.importe }}{% else %}No informado{% endif %}</td>
+                <td>{% if fila.sap %}{{ fila.sap.nombre }} {{ fila.sap.codigo_sap }}<br>
+                  Base {{ fila.sap.base|default_if_none:"No informada" }} · Tarifa {{ fila.sap.tasa|default_if_none:"No informada" }}<br>
+                  Importe {{ fila.sap.importe|default_if_none:"No informado" }}{% else %}No informado{% endif %}</td>
+                <td>{{ fila.delta|default_if_none:"Sin importe comparable" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <table class="table table-condensed">
+            <caption>Totales por impuesto en {{ aviso.moneda }}</caption>
+            <thead><tr><th>Tributo</th><th>XML</th><th>SAP</th></tr></thead>
+            <tbody>{% for codigo, xml, sap, nombre in aviso.totales %}
+              <tr><td>{{ nombre }} ({{ codigo }})</td><td>{{ xml|default_if_none:"No informado" }}</td><td>{{ sap|default_if_none:"No informado" }}</td></tr>
+            {% endfor %}</tbody>
+          </table>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% endwith %}
   {% if hallazgo %}
     <div class="box box-info">
       <div class="box-header with-border"><h2 class="box-title">Vista previa</h2></div>

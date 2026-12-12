@@ -34,7 +34,7 @@ def cantidad_sap(valor):
 
 
 def identificar_entrada(leer, factura):
-    pedido, eanes, precios = factura[7:]
+    pedido, eanes, precios = factura[7:10]
     if not re.match(r'^[0-9]{1,15}\Z', pedido):
         raise ErrorBorrador('El pedido del XML debe ser un número válido de SAP.')
     if any(not re.match(r'^[0-9]{8,14}\Z', ean) for ean in eanes):

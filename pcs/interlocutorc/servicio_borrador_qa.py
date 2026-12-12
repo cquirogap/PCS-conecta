@@ -6,6 +6,7 @@ from requests.compat import urlparse
 
 from interlocutorc.borrador_mercancia import ErrorBorrador, preparar_borrador
 from interlocutorc.borrador_servicios_qa import preparar_servicio
+from interlocutorc.impuestos_borrador_qa import comparar_impuestos
 from interlocutorc.resolver_entrada_qa import identificar_entrada, socio_sap
 
 
@@ -113,7 +114,10 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
             resultado = {}
         if not isinstance(resultado, dict) or not resultado.get('DocEntry'):
             raise ErrorBorrador('SAP respondió sin DocEntry. Busque el borrador antes de repetir.')
-        return {k: resultado.get(k) for k in ('DocEntry', 'DocNum', 'DocTotal')}
+        confirmado = {k: resultado.get(k) for k in ('DocEntry', 'DocNum', 'DocTotal')}
+        if options.get('tipo') != 'servicio' and len(factura) > 10:
+            confirmado['aviso_impuestos'] = comparar_impuestos(factura[10], resultado, documento)
+        return confirmado
     finally:
         try:
             solicitar('POST', 'Logout')

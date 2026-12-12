@@ -16,8 +16,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
-from interlocutorc.borrador_mercancia import ErrorBorrador, leer_factura
+from interlocutorc.borrador_mercancia import ErrorBorrador, leer_factura, raiz_factura
 from interlocutorc.borrador_servicios_qa import leer_factura_servicio
+from interlocutorc.impuestos_borrador_qa import leer_impuestos
 from interlocutorc.models import IntentoBorradorQA, Permisos, Usuarios_datos
 from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar, sesion_qa
 
@@ -37,7 +38,7 @@ class FormularioBorrador(forms.Form):
             return leer_factura_servicio(contenido)
         factura = list(leer_factura(contenido))
         factura[3] = [format(cantidad, 'f') for cantidad in factura[3]]
-        return factura
+        return factura + [leer_impuestos(raiz_factura(contenido))]
 
 
 @transaction.non_atomic_requests
