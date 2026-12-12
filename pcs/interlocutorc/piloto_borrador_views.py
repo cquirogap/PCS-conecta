@@ -9,6 +9,7 @@ import requests
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.http import HttpResponseForbidden
 from django.shortcuts import render
 from django.utils.encoding import force_text
@@ -19,8 +20,8 @@ from django.views.decorators.http import require_http_methods
 from interlocutorc.borrador_mercancia import ErrorBorrador, leer_factura, raiz_factura
 from interlocutorc.borrador_servicios_qa import leer_factura_servicio
 from interlocutorc.impuestos_borrador_qa import leer_impuestos
-from interlocutorc.models import IntentoBorradorQA, Permisos, Usuarios_datos
-from interlocutorc.servicio_borrador_qa import configuracion_qa, procesar, sesion_qa
+from interlocutorc.models import HistorialBorradorQA, IntentoBorradorQA, Permisos, Usuarios_datos
+from interlocutorc.servicio_borrador_qa import RechazoSAP, configuracion_qa, procesar, sesion_qa
 
 
 class FormularioBorrador(forms.Form):
@@ -63,6 +64,12 @@ def piloto_borrador(request):
         except (ErrorBorrador, requests.RequestException) as error:
             contexto['error'] = (force_text(error.args[0]) if isinstance(error, ErrorBorrador) else
                                  'No fue posible conectar con SAP Calidad.')
+    historial = Paginator(HistorialBorradorQA.objects.filter(usuario_id=request.user.pk)
+                         .order_by('-creado', '-pk'), 20)
+    try:
+        contexto['historial'] = historial.page(request.GET.get('pagina', 1))
+    except (EmptyPage, PageNotAnInteger):
+        contexto['historial'] = historial.page(1)
     return render(request, 'piloto_borrador_mercancia.html', contexto)
 
 
@@ -117,11 +124,34 @@ def ejecutar_prueba(request, contexto):
             raise ErrorBorrador('Ya hay un intento registrado. Revise en SAP antes de repetir.')
         intento.append(registro)
 
-    resultado = consultar_sap(conexion, vista['factura'], vista.get('tipo', 'mercancia'),
-                               crear=True, antes_de_crear=reservar)
+    tipo = vista.get('tipo', 'mercancia')
+    historial = HistorialBorradorQA.objects.create(
+        usuario_id=request.user.pk, referencia=vista['documento']['NumAtCard'][:100], tipo=tipo)
+    try:
+        resultado = consultar_sap(conexion, vista['factura'], tipo,
+                                   crear=True, antes_de_crear=reservar)
+    except RechazoSAP as error:
+        historial.estado = 'Rechazado por SAP' if error.http < 500 else 'Por verificar'
+        historial.error_http = error.http
+        historial.error_codigo = error.codigo
+        historial.detalle = error.detalle or force_text(error.args[0])
+        historial.save(update_fields=['estado', 'error_http', 'error_codigo', 'detalle'])
+        raise
+    except (ErrorBorrador, requests.RequestException) as error:
+        historial.estado = 'Por verificar' if intento else 'No enviado'
+        historial.detalle = (force_text(error.args[0]) if isinstance(error, ErrorBorrador)
+                             else 'No fue posible conectar con SAP Calidad.')
+        historial.save(update_fields=['estado', 'detalle'])
+        raise
     registro = intento[0]
-    registro.doc_entry = resultado['DocEntry']
-    registro.save(update_fields=['doc_entry'])
+    with transaction.atomic():
+        registro.doc_entry = resultado['DocEntry']
+        registro.save(update_fields=['doc_entry'])
+        historial.estado = 'Borrador creado'
+        historial.doc_entry = resultado['DocEntry']
+        if resultado.get('aviso_impuestos'):
+            historial.detalle = 'Revise los impuestos del borrador en SAP.'
+        historial.save(update_fields=['estado', 'doc_entry', 'detalle'])
     contexto['resultado'] = resultado
 
 

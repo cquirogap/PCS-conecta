@@ -116,5 +116,38 @@
       </form>
     </div>
   </div>
+  <div class="box box-default">
+    <div class="box-header with-border"><h2 class="box-title">Mis intentos de creación</h2></div>
+    <div class="box-body table-responsive">
+      <table class="table table-striped">
+        <thead><tr><th>Fecha</th><th>Factura</th><th>Tipo</th><th>Resultado</th><th>Borrador SAP</th><th>Detalle</th></tr></thead>
+        <tbody>
+          {% for intento in historial %}
+            <tr>
+              <td>{{ intento.creado|date:"d/m/Y H:i" }}</td>
+              <td>{{ intento.referencia|default:"Sin referencia guardada" }}</td>
+              <td>{% if intento.tipo == 'mercancia' %}Mercancía{% elif intento.tipo == 'servicio' %}Servicios{% else %}&mdash;{% endif %}</td>
+              <td>{{ intento.estado }}</td>
+              <td>{{ intento.doc_entry|default_if_none:"—" }}</td>
+              <td>
+                {% if intento.error_http %}HTTP {{ intento.error_http }}{% endif %}
+                {% if intento.error_codigo %} · SAP {{ intento.error_codigo }}{% endif %}
+                {% if intento.detalle %}<div>{{ intento.detalle }}</div>{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6">Todavía no has intentado crear borradores en esta pantalla.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if historial.has_other_pages %}
+        <nav aria-label="Historial de intentos">
+          {% if historial.has_previous %}<a href="?pagina={{ historial.previous_page_number }}">Anterior</a>{% endif %}
+          <span>Página {{ historial.number }} de {{ historial.paginator.num_pages }}</span>
+          {% if historial.has_next %}<a href="?pagina={{ historial.next_page_number }}">Siguiente</a>{% endif %}
+        </nav>
+      {% endif %}
+    </div>
+  </div>
 </section>
 {% endblock %}

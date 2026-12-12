@@ -10,6 +10,30 @@ from interlocutorc.impuestos_borrador_qa import comparar_impuestos
 from interlocutorc.resolver_entrada_qa import identificar_entrada, socio_sap
 
 
+class RechazoSAP(ErrorBorrador):
+    def __init__(self, respuesta):
+        self.http = respuesta.status_code
+        self.codigo = ''
+        self.detalle = ''
+        try:
+            cuerpo = respuesta.json()
+        except ValueError:
+            cuerpo = {}
+        error = cuerpo.get('error') if isinstance(cuerpo, dict) else None
+        if isinstance(error, dict):
+            codigo = error.get('code')
+            if isinstance(codigo, (int, type(u''), str)):
+                self.codigo = str(codigo)[:40] if isinstance(codigo, int) else codigo[:40]
+            detalle = error.get('message')
+            if isinstance(detalle, dict):
+                detalle = detalle.get('value')
+            if isinstance(detalle, (type(u''), str)):
+                self.detalle = detalle.strip()[:2000]
+        mensaje = self.detalle or u'SAP no devolvió un motivo detallado.'
+        super(RechazoSAP, self).__init__(
+            u'SAP rechazó la creación del borrador (HTTP {}). {}'.format(self.http, mensaje))
+
+
 def configuracion_qa(sociedad_esperada=None):
     base = os.environ.get('CONECTA_PILOTO_SAP_URL', '').rstrip('/')
     sociedad = os.environ.get('CONECTA_PILOTO_SAP_COMPANY', '')
@@ -106,8 +130,7 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
         except requests.RequestException:
             raise ErrorBorrador('Resultado incierto. Busque el documento en SAP antes de repetir.')
         if respuesta.status_code != 201:
-            raise ErrorBorrador('SAP no confirmó el borrador (HTTP {}). Revise SAP antes de repetir.'
-                               .format(respuesta.status_code))
+            raise RechazoSAP(respuesta)
         try:
             resultado = respuesta.json()
         except ValueError:

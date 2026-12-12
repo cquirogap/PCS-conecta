@@ -23,6 +23,18 @@ class IntentoBorradorQA(models.Model):
 
 
 
+class HistorialBorradorQA(models.Model):
+    usuario_id = models.PositiveIntegerField(db_index=True)
+    creado = models.DateTimeField(auto_now_add=True)
+    referencia = models.CharField(max_length=100, blank=True)
+    tipo = models.CharField(max_length=20, blank=True)
+    estado = models.CharField(max_length=24, default='En proceso')
+    doc_entry = models.PositiveIntegerField(null=True, blank=True)
+    error_http = models.PositiveSmallIntegerField(null=True, blank=True)
+    error_codigo = models.CharField(max_length=40, blank=True)
+    detalle = models.TextField(blank=True)
+
+
 class Permisos(models.Model):
 
     id = models.IntegerField(primary_key=True)
