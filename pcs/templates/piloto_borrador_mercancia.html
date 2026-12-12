@@ -17,6 +17,11 @@
       DocEntry {{ resultado.DocEntry }}.
       {% if resultado.DocNum %}Número {{ resultado.DocNum }}.{% endif %}
       {% if resultado.DocTotal != None %}Total calculado por SAP {{ resultado.DocTotal }}.{% endif %}
+      {% with comparacion=resultado.comparacion_impuestos %}
+      {% if comparacion.totales and not comparacion.hay_diferencias and not comparacion.incompleto %}
+        <div>Sin diferencias de impuestos entre el XML y SAP.</div>
+      {% endif %}
+      {% endwith %}
     </div>
   {% endif %}
   {% include "comparacion_impuestos_borrador_qa.html" with aviso=resultado.aviso_impuestos borrador_id=resultado.DocEntry %}
