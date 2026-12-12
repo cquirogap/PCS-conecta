@@ -164,11 +164,15 @@ def ejecutar_prueba(request, contexto):
         resultado = consultar_sap(conexion, vista['factura'], tipo,
                                    crear=True, antes_de_crear=reservar)
     except RechazoSAP as error:
-        historial.estado = 'Rechazado por SAP' if error.http < 500 else 'Por verificar'
+        rechazo_confirmado = error.http == 400 and bool(error.codigo and error.detalle)
+        historial.estado = 'Rechazado por SAP' if rechazo_confirmado else 'Por verificar'
         historial.error_http = error.http
         historial.error_codigo = error.codigo
         historial.detalle = error.detalle or force_text(error.args[0])
-        historial.save(update_fields=['estado', 'error_http', 'error_codigo', 'detalle'])
+        with transaction.atomic():
+            historial.save(update_fields=['estado', 'error_http', 'error_codigo', 'detalle'])
+            if rechazo_confirmado and intento:
+                IntentoBorradorQA.objects.filter(pk=intento[0].pk, doc_entry__isnull=True).delete()
         raise
     except (ErrorBorrador, requests.RequestException) as error:
         historial.estado = 'Por verificar' if intento else 'No enviado'
