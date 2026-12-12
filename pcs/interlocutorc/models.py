@@ -33,6 +33,9 @@ class HistorialBorradorQA(models.Model):
     error_http = models.PositiveSmallIntegerField(null=True, blank=True)
     error_codigo = models.CharField(max_length=40, blank=True)
     detalle = models.TextField(blank=True)
+    proveedor_sap = models.CharField(max_length=32, blank=True)
+    entrada_sap = models.CharField(max_length=64, blank=True)
+    numero_sap = models.PositiveIntegerField(null=True, blank=True)
 
 
 class Permisos(models.Model):

@@ -9,6 +9,7 @@ import requests
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Q
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.http import HttpResponseForbidden
 from django.shortcuts import render
@@ -24,10 +25,14 @@ from interlocutorc.models import HistorialBorradorQA, IntentoBorradorQA, Permiso
 from interlocutorc.servicio_borrador_qa import RechazoSAP, configuracion_qa, procesar, sesion_qa
 
 
+TIPOS_FACTURA = (('mercancia', 'Con pedido'), ('servicio', 'De servicio'))
+ESTADOS_HISTORIAL = ('En proceso', 'Borrador creado', 'Rechazado por SAP',
+                     'No enviado', 'Por verificar', 'Sin detalle previo')
+
+
 class FormularioBorrador(forms.Form):
     tipo = forms.ChoiceField(label='Tipo de factura', initial='mercancia',
-                             choices=(('mercancia', 'Mercancía con pedido'),
-                                      ('servicio', 'Servicios sin pedido')))
+                             choices=TIPOS_FACTURA)
     xml = forms.FileField(label='Factura XML')
 
     def leer(self):
@@ -64,13 +69,39 @@ def piloto_borrador(request):
         except (ErrorBorrador, requests.RequestException) as error:
             contexto['error'] = (force_text(error.args[0]) if isinstance(error, ErrorBorrador) else
                                  'No fue posible conectar con SAP Calidad.')
-    historial = Paginator(HistorialBorradorQA.objects.filter(usuario_id=request.user.pk)
-                         .order_by('-creado', '-pk'), 20)
-    try:
-        contexto['historial'] = historial.page(request.GET.get('pagina', 1))
-    except (EmptyPage, PageNotAnInteger):
-        contexto['historial'] = historial.page(1)
+    contexto['pestana'] = 'historial' if request.GET.get('pestana') == 'historial' else 'pruebas'
+    if contexto['pestana'] == 'historial':
+        cargar_historial(request, contexto)
     return render(request, 'piloto_borrador_mercancia.html', contexto)
+
+
+def cargar_historial(request, contexto):
+    consulta = request.GET.get('buscar', '').strip()[:100]
+    tipo = request.GET.get('tipo', '')
+    estado = request.GET.get('estado', '')
+    intentos = HistorialBorradorQA.objects.filter(usuario_id=request.user.pk)
+    if consulta:
+        criterio = (Q(referencia__icontains=consulta) | Q(proveedor_sap__icontains=consulta) |
+                    Q(entrada_sap__icontains=consulta))
+        if len(consulta) <= 10 and all(c in '0123456789' for c in consulta):
+            numero = int(consulta)
+            if numero <= 2147483647:
+                criterio |= Q(doc_entry=numero) | Q(numero_sap=numero)
+        intentos = intentos.filter(criterio)
+    if tipo in dict(TIPOS_FACTURA):
+        intentos = intentos.filter(tipo=tipo)
+    if estado in ESTADOS_HISTORIAL:
+        intentos = intentos.filter(estado=estado)
+    historial = Paginator(intentos.order_by('-creado', '-pk'), 20)
+    try:
+        pagina = historial.page(request.GET.get('pagina', 1))
+    except (EmptyPage, PageNotAnInteger):
+        pagina = historial.page(1)
+    parametros = request.GET.copy()
+    parametros.pop('pagina', None)
+    contexto.update(historial=pagina, buscar=consulta, tipo_filtro=tipo, estado_filtro=estado,
+                    tipos_historial=TIPOS_FACTURA, estados_historial=ESTADOS_HISTORIAL,
+                    filtros_historial=parametros.urlencode())
 
 
 def ejecutar_prueba(request, contexto):
@@ -94,7 +125,7 @@ def ejecutar_prueba(request, contexto):
         request.session['borrador_mercancia_qa'] = {
             'token': token, 'vence': time.time() + 600, 'usuario': request.user.pk,
             'sociedad': conexion[1], 'factura': factura, 'tipo': tipo,
-            'documento': documento,
+            'documento': documento, 'entrada_sap': resultado['hallazgo'].get('numero_entrada', ''),
         }
         contexto.update(documento=documento, token=token, sociedad=conexion[1])
         return
@@ -126,7 +157,9 @@ def ejecutar_prueba(request, contexto):
 
     tipo = vista.get('tipo', 'mercancia')
     historial = HistorialBorradorQA.objects.create(
-        usuario_id=request.user.pk, referencia=vista['documento']['NumAtCard'][:100], tipo=tipo)
+        usuario_id=request.user.pk, referencia=vista['documento']['NumAtCard'][:100], tipo=tipo,
+        proveedor_sap=vista['documento']['CardCode'][:32],
+        entrada_sap=str(vista.get('entrada_sap') or '')[:64])
     try:
         resultado = consultar_sap(conexion, vista['factura'], tipo,
                                    crear=True, antes_de_crear=reservar)
@@ -149,9 +182,10 @@ def ejecutar_prueba(request, contexto):
         registro.save(update_fields=['doc_entry'])
         historial.estado = 'Borrador creado'
         historial.doc_entry = resultado['DocEntry']
+        historial.numero_sap = resultado.get('DocNum')
         if resultado.get('aviso_impuestos'):
             historial.detalle = 'Revise los impuestos del borrador en SAP.'
-        historial.save(update_fields=['estado', 'doc_entry', 'detalle'])
+        historial.save(update_fields=['estado', 'doc_entry', 'numero_sap', 'detalle'])
     contexto['resultado'] = resultado
 
 

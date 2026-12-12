@@ -4,6 +4,11 @@
   <h1>Integración factura SAP <small>Borradores en Calidad</small></h1>
 </section>
 <section class="content">
+  <ul class="nav nav-tabs">
+    <li{% if pestana != 'historial' %} class="active"{% endif %}><a href="?pestana=pruebas">Crear borrador</a></li>
+    <li{% if pestana == 'historial' %} class="active"{% endif %}><a href="?pestana=historial">Historial de intentos</a></li>
+  </ul>
+  {% if pestana != 'historial' %}
   <p>Selecciona el tipo de factura y sube el XML. Revisa los datos antes de crear el borrador en SAP Calidad.</p>
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   {% if resultado %}
@@ -60,7 +65,7 @@
       <div class="box-body">
         {% if hallazgo.tipo == 'servicio' %}
         <p>Factura <strong>{{ hallazgo.factura }}</strong>, proveedor {{ hallazgo.proveedor }}, moneda {{ hallazgo.moneda }}, sociedad {{ sociedad }}.</p>
-        <p>Servicios sin pedido. El operador puede completar los datos del borrador en SAP.</p>
+        <p>Factura de servicio. El operador puede completar los datos del borrador en SAP.</p>
         <table class="table table-striped">
           <thead><tr><th>Línea en XML</th><th>Descripción del servicio</th><th>Importe neto</th></tr></thead>
           <tbody>
@@ -116,19 +121,45 @@
       </form>
     </div>
   </div>
+  {% else %}
   <div class="box box-default">
     <div class="box-header with-border"><h2 class="box-title">Mis intentos de creación</h2></div>
     <div class="box-body table-responsive">
+      <form method="get" class="form-inline">
+        <input type="hidden" name="pestana" value="historial">
+        <label for="historial_buscar">Buscar</label>
+        <input id="historial_buscar" class="form-control" type="search" name="buscar" maxlength="100" value="{{ buscar }}"
+               placeholder="Factura, proveedor, entrada o número SAP">
+        <label for="historial_tipo">Tipo de factura</label>
+        <select id="historial_tipo" name="tipo" class="form-control">
+          <option value="">Todos</option>
+          {% for valor, nombre in tipos_historial %}
+            <option value="{{ valor }}"{% if valor == tipo_filtro %} selected{% endif %}>{{ nombre }}</option>
+          {% endfor %}
+        </select>
+        <label for="historial_estado">Resultado</label>
+        <select id="historial_estado" name="estado" class="form-control">
+          <option value="">Todos</option>
+          {% for estado in estados_historial %}
+            <option value="{{ estado }}"{% if estado == estado_filtro %} selected{% endif %}>{{ estado }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary">Filtrar</button>
+        <a class="btn btn-default" href="?pestana=historial">Limpiar filtros</a>
+      </form>
       <table class="table table-striped">
-        <thead><tr><th>Fecha</th><th>Factura</th><th>Tipo</th><th>Resultado</th><th>Borrador SAP</th><th>Detalle</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Factura</th><th>Tipo</th><th>Resultado</th><th>Proveedor SAP</th><th>Entrada SAP</th><th>Borrador SAP</th><th>Detalle</th></tr></thead>
         <tbody>
           {% for intento in historial %}
             <tr>
               <td>{{ intento.creado|date:"d/m/Y H:i" }}</td>
               <td>{{ intento.referencia|default:"Sin referencia guardada" }}</td>
-              <td>{% if intento.tipo == 'mercancia' %}Mercancía{% elif intento.tipo == 'servicio' %}Servicios{% else %}&mdash;{% endif %}</td>
+              <td>{% if intento.tipo == 'mercancia' %}Mercancía{% elif intento.tipo == 'servicio' %}De servicio{% else %}&mdash;{% endif %}</td>
               <td>{{ intento.estado }}</td>
-              <td>{{ intento.doc_entry|default_if_none:"—" }}</td>
+              <td>{{ intento.proveedor_sap|default:"—" }}</td>
+              <td>{{ intento.entrada_sap|default:"—" }}</td>
+              <td>{% if intento.numero_sap != None %}Número {{ intento.numero_sap }}<br>{% endif %}
+                {% if intento.doc_entry != None %}ID interno {{ intento.doc_entry }}{% else %}&mdash;{% endif %}</td>
               <td>
                 {% if intento.error_http %}HTTP {{ intento.error_http }}{% endif %}
                 {% if intento.error_codigo %} · SAP {{ intento.error_codigo }}{% endif %}
@@ -136,18 +167,19 @@
               </td>
             </tr>
           {% empty %}
-            <tr><td colspan="6">Todavía no has intentado crear borradores en esta pantalla.</td></tr>
+            <tr><td colspan="8">No hay intentos para los filtros seleccionados.</td></tr>
           {% endfor %}
         </tbody>
       </table>
       {% if historial.has_other_pages %}
         <nav aria-label="Historial de intentos">
-          {% if historial.has_previous %}<a href="?pagina={{ historial.previous_page_number }}">Anterior</a>{% endif %}
+          {% if historial.has_previous %}<a href="?{{ filtros_historial }}&amp;pagina={{ historial.previous_page_number }}">Anterior</a>{% endif %}
           <span>Página {{ historial.number }} de {{ historial.paginator.num_pages }}</span>
-          {% if historial.has_next %}<a href="?pagina={{ historial.next_page_number }}">Siguiente</a>{% endif %}
+          {% if historial.has_next %}<a href="?{{ filtros_historial }}&amp;pagina={{ historial.next_page_number }}">Siguiente</a>{% endif %}
         </nav>
       {% endif %}
     </div>
   </div>
+  {% endif %}
 </section>
 {% endblock %}
