@@ -18,13 +18,25 @@
       {% if resultado.DocNum %}Número {{ resultado.DocNum }}.{% endif %}
       {% if resultado.DocTotal != None %}Total calculado por SAP {{ resultado.DocTotal }}.{% endif %}
       {% with comparacion=resultado.comparacion_impuestos %}
-      {% if comparacion.totales and not comparacion.hay_diferencias and not comparacion.incompleto %}
-        <div>Sin diferencias de impuestos entre el XML y SAP.</div>
+      {% if comparacion and comparacion.tipo != 'servicio' %}
+        {% if comparacion.incompleto %}
+          <div>Comparación de impuestos incompleta. Revise el borrador en SAP.</div>
+        {% elif comparacion.hay_diferencias %}
+          <div>Hay diferencias de impuestos entre el XML y SAP. Consulte el resumen.</div>
+        {% elif comparacion.totales %}
+          <div>Sin diferencias de impuestos entre el XML y SAP.</div>
+        {% else %}
+          <div>El XML y la respuesta de SAP no informaron impuestos para comparar.</div>
+        {% endif %}
       {% endif %}
       {% endwith %}
     </div>
   {% endif %}
-  {% include "comparacion_impuestos_borrador_qa.html" with aviso=resultado.aviso_impuestos borrador_id=resultado.DocEntry %}
+  {% if resultado.comparacion_impuestos.tipo == 'servicio' %}
+    {% include "impuestos_xml_servicio_qa.html" with impuestos=resultado.comparacion_impuestos %}
+  {% else %}
+    {% include "comparacion_impuestos_borrador_qa.html" with aviso=resultado.aviso_impuestos borrador_id=resultado.DocEntry %}
+  {% endif %}
   {% if hallazgo %}
     <div class="box box-info">
       <div class="box-header with-border">
@@ -46,6 +58,7 @@
         {% endif %}
         {% if hallazgo.tipo == 'servicio' %}
         <p>Factura de servicio. El operador puede completar los datos del borrador en SAP.</p>
+        {% include "impuestos_xml_servicio_qa.html" with impuestos=impuestos_servicio %}
         <table class="table table-striped">
           <thead><tr><th>Línea en XML</th><th>Descripción del servicio</th><th>Importe neto</th></tr></thead>
           <tbody>
@@ -102,7 +115,11 @@
   {% else %}
   {% if intento_impuestos %}
     <p><a href="?{{ consulta_impuestos }}">Cerrar comparación</a></p>
-    {% include "comparacion_impuestos_borrador_qa.html" with aviso=comparacion_guardada borrador_id=intento_impuestos.doc_entry archivado=True %}
+    {% if comparacion_guardada.tipo == 'servicio' %}
+      {% include "impuestos_xml_servicio_qa.html" with impuestos=comparacion_guardada archivado=True %}
+    {% else %}
+      {% include "comparacion_impuestos_borrador_qa.html" with aviso=comparacion_guardada borrador_id=intento_impuestos.doc_entry archivado=True %}
+    {% endif %}
   {% endif %}
   <div class="box box-default">
     <div class="box-header with-border"><h2 class="box-title">Mis intentos de creación</h2></div>

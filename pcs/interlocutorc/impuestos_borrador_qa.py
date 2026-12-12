@@ -4,29 +4,47 @@ from decimal import Decimal, InvalidOperation
 from interlocutorc.borrador_mercancia import AGGREGATE_NS as A, BASIC_NS as B
 
 
-def leer_impuestos(raiz):
+def leer_impuestos(raiz, solo_declarados=False):
+    moneda = raiz.findtext(B + 'DocumentCurrencyCode', '').strip()
+
     def extraer(nodo):
         impuestos = []
-        for subtotal in nodo.findall(A + 'TaxTotal/' + A + 'TaxSubtotal'):
-            categoria = subtotal.find(A + 'TaxCategory')
-            if categoria is None:
-                continue
-            esquema = categoria.find(A + 'TaxScheme')
-            if esquema is None:
-                continue
-            impuestos.append({
-                'codigo': esquema.findtext(B + 'ID', '').strip(),
-                'nombre': esquema.findtext(B + 'Name', '').strip(),
-                'base': subtotal.findtext(B + 'TaxableAmount', '').strip(),
-                'tasa': categoria.findtext(B + 'Percent', '').strip(),
-                'por_unidad': subtotal.findtext(B + 'PerUnitAmount', '').strip(),
-                'importe': subtotal.findtext(B + 'TaxAmount', '').strip(),
-            })
+        tipos = ('TaxTotal', 'WithholdingTaxTotal') if solo_declarados else ('TaxTotal',)
+        for tipo in tipos:
+            for total in nodo.findall(A + tipo):
+                subtotales = total.findall(A + 'TaxSubtotal')
+                if not subtotales and solo_declarados:
+                    subtotales = [total]
+                for subtotal in subtotales:
+                    categoria = subtotal.find(A + 'TaxCategory')
+                    if categoria is None and not solo_declarados:
+                        continue
+                    esquema = categoria.find(A + 'TaxScheme') if categoria is not None else None
+                    if esquema is None and not solo_declarados:
+                        continue
+                    importe = subtotal.find(B + 'TaxAmount')
+                    impuestos.append({
+                        'codigo': esquema.findtext(B + 'ID', '').strip() if esquema is not None else '',
+                        'nombre': esquema.findtext(B + 'Name', '').strip() if esquema is not None else '',
+                        'base': subtotal.findtext(B + 'TaxableAmount', '').strip(),
+                        'tasa': categoria.findtext(B + 'Percent', '').strip() if categoria is not None else '',
+                        'por_unidad': subtotal.findtext(B + 'PerUnitAmount', '').strip(),
+                        'importe': (importe.text or '').strip() if importe is not None else '',
+                        'moneda': importe.get('currencyID', moneda) if importe is not None else moneda,
+                        'retencion': tipo == 'WithholdingTaxTotal',
+                    })
         return impuestos
 
-    return {'moneda': raiz.findtext(B + 'DocumentCurrencyCode', '').strip(),
-            'documento': extraer(raiz),
+    return {'moneda': moneda, 'documento': extraer(raiz),
             'lineas': [extraer(linea) for linea in raiz.findall(A + 'InvoiceLine')]}
+
+
+def impuestos_servicio(raiz):
+    declarados = leer_impuestos(raiz, solo_declarados=True)
+    filas = [dict(impuesto, nivel='Documento') for impuesto in declarados['documento']]
+    for indice, linea in enumerate(declarados['lineas'], 1):
+        filas.extend(dict(impuesto, nivel=indice) for impuesto in linea)
+    return {'tipo': 'servicio', 'filas': filas, 'moneda': declarados['moneda']}
 
 
 def numero(valor):

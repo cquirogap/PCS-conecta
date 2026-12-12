@@ -10,6 +10,7 @@ from interlocutorc.borrador_mercancia import (
     normalizar_nit, raiz_factura, verificar_proveedor,
 )
 from interlocutorc.resolver_entrada_qa import filas_sap
+from interlocutorc.impuestos_borrador_qa import impuestos_servicio
 
 
 def leer_factura_servicio(xml):
@@ -56,7 +57,8 @@ def leer_factura_servicio(xml):
     if not lineas:
         raise ErrorBorrador('El XML no contiene líneas de servicio.')
     return {'numero': numero, 'fecha': fecha, 'vencimiento': vencimiento, 'moneda': moneda,
-            'nit': nit, 'dv': identificacion.get('schemeID'), 'lineas': lineas}
+            'nit': nit, 'dv': identificacion.get('schemeID'), 'lineas': lineas,
+            'impuestos_xml': impuestos_servicio(raiz)}
 
 
 def literal_odata(texto):

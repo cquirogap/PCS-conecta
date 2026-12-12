@@ -1,0 +1,31 @@
+{% if impuestos %}
+  <div class="box box-default">
+    <div class="box-header with-border"><h2 class="box-title">Impuestos declarados en el XML</h2></div>
+    <div class="box-body">
+      {% if archivado %}
+        <p>Factura {{ intento_impuestos.referencia }} · Borrador {{ intento_impuestos.doc_entry }}. Datos guardados al crear el borrador.</p>
+      {% endif %}
+      <p>Información para revisar y completar los impuestos en SAP.</p>
+      {% if impuestos.filas %}
+        <div class="table-responsive">
+          <table class="table table-condensed">
+            <thead><tr><th scope="col">Nivel</th><th scope="col">Tributo</th><th scope="col">Base</th><th scope="col">Tarifa o valor por unidad</th><th scope="col">Importe</th></tr></thead>
+            <tbody>
+              {% for fila in impuestos.filas %}
+                <tr>
+                  <td>{% if fila.nivel == 'Documento' %}Documento{% else %}Línea {{ fila.nivel }}{% endif %}</td>
+                  <th scope="row">{% if fila.retencion %}Retención · {% endif %}{{ fila.nombre|default:"Sin nombre" }}{% if fila.codigo %} ({{ fila.codigo }}){% endif %}</th>
+                  <td>{{ fila.base|default:"No informada" }}</td>
+                  <td>{% if fila.por_unidad %}{{ fila.por_unidad }} por unidad{% elif fila.tasa %}{{ fila.tasa }} %{% else %}No informada{% endif %}</td>
+                  <td>{{ fila.importe|default:"No informado" }}{% if fila.importe %} {{ fila.moneda }}{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p><strong>El XML no informa impuestos.</strong></p>
+      {% endif %}
+    </div>
+  </div>
+{% endif %}

@@ -125,6 +125,8 @@ def ejecutar_prueba(request, contexto):
         conexion = configuracion_qa()
         resultado = consultar_sap(conexion, factura, tipo, crear=False)
         contexto.update(hallazgo=resultado['hallazgo'], sociedad=conexion[1])
+        if tipo == 'servicio':
+            contexto['impuestos_servicio'] = factura.get('impuestos_xml')
         if resultado.get('bloqueo'):
             contexto['bloqueo'] = force_text(resultado['bloqueo'])
             return
