@@ -599,11 +599,15 @@ class ValidarEntradaMercancia(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
+    codigo_consulta = 'ApiValidarEntMercancia'
+    campos_adicionales = ()
+
     def get(self, request):
         codecliente = request.query_params.get('codecliente', None)
         pedido = request.query_params.get('pedido', None)
         try:
-            url2 = IP_SAP + "SQLQueries('ApiValidarEntMercancia')/List?pedido={}&code_proveedor={}".format(int(pedido),codecliente)
+            url2 = IP_SAP + "SQLQueries('{}')/List?pedido={}&code_proveedor={}".format(
+                self.codigo_consulta, int(pedido), codecliente)
 
             response = sap.sap_request(url2)
             response = response.text
@@ -627,6 +631,7 @@ class ValidarEntradaMercancia(APIView):
                     'cantRecibida':datos['CantRecibida'],
                     'precio':datos['PrecioRecibida'],
                 })
+                data[-1].update((campo, datos[campo]) for campo in self.campos_adicionales)
 
             return Response({
                 "success": True,
@@ -641,6 +646,19 @@ class ValidarEntradaMercancia(APIView):
                 {"error": "Excepción en ValidarEntradaMercancia", "detalle": str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+class ValidarEntradaMercanciaOdooV2(ValidarEntradaMercancia):
+    codigo_consulta = 'ApiValidarEntMercanciaOdooV2'
+    campos_adicionales = ('EntradaDocEntry', 'LineaEntrada', 'EntradaMoneda')
+
+    def get(self, request):
+        import re
+        proveedor = request.query_params.get('codecliente', '')
+        if not re.match(r"\A'[a-zA-Z0-9_.-]{1,50}'\Z", proveedor):
+            return Response({'error': 'Codigo de proveedor invalido.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return super(ValidarEntradaMercanciaOdooV2, self).get(request)
 
 
 class AvisoDetalle(APIView):
