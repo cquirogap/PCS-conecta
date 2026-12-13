@@ -81,3 +81,27 @@ class ColaBorradorQA(TestCase):
         cola.tramitar(self.fila, self.conexion, self.puerta, conciliando=True)
         self.assertEqual(self.fila.estado, 'creado')
         self.assertEqual(IntentoBorradorQA.objects.get().doc_entry, 3)
+
+    def test_reconexion_docepulsos_y_recuperacion_manual(self):
+        def desconectado(conexion):
+            raise LecturaSAP('SAP inaccesible')
+
+        def disponible(conexion):
+            return None
+
+        anterior = cola._sonda
+        self.addCleanup(setattr, cola, '_sonda', anterior)
+        cola._sonda = desconectado
+        cola.pausar(self.puerta)
+        self.assertTrue(self.puerta.proximo > timezone.now())
+        for _ in range(12):
+            self.assertFalse(cola.sondear(self.conexion, self.puerta))
+        self.assertEqual(self.puerta.fallos, 12)
+        self.assertIsNone(self.puerta.proximo)
+        self.assertTrue(cola.conexion_estado(self.puerta)['pausada'])
+        cola._sonda = disponible
+        self.assertTrue(cola.sondear(self.conexion, self.puerta, manual=True))
+        estado = cola.conexion_estado(self.puerta)
+        self.assertFalse(estado['pausada'])
+        self.assertEqual(estado['intentos'][-1]['origen'], 'manual')
+        self.assertEqual(estado['intentos'][-1]['resultado'], 'restablecida')
