@@ -1,15 +1,40 @@
 {% extends 'admin_base.html' %}
 {% block content %}
+<style>
+  .factura-manual .nav-tabs { margin-bottom: 20px; }
+  .factura-manual .box-header, .factura-manual .box-body { padding: 16px; }
+  .factura-manual .panel-intro { margin-bottom: 16px; color: #475569; }
+  .factura-manual .campos { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+  .factura-manual .campo { flex: 0 1 165px; min-width: 0; }
+  .factura-manual .campo-ancho { flex: 1 1 240px; min-width: 0; }
+  .factura-manual .campo label, .factura-manual .campo-ancho label { display: block; }
+  .factura-manual .acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .factura-manual .acciones-formulario { margin-top: 18px; }
+  .factura-manual .filtros { background: #f5f7fa; padding: 14px; border-radius: 4px; margin-bottom: 18px; }
+  .factura-manual .campo select { width: 100%; min-height: 34px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; padding: 5px 8px; }
+  .factura-manual input[type=file] { max-width: 100%; min-height: 34px; }
+  .factura-manual input[type=file]::file-selector-button { border: 1px solid #cbd5e1; border-radius: 4px; background: #f5f7fa; padding: 6px 10px; margin-right: 10px; cursor: pointer; }
+  .factura-manual .historial-tabla th, .factura-manual .historial-tabla td { padding: 10px 12px; }
+  .factura-manual .historial-tabla th { background: #f5f7fa; color: #334155; }
+  .factura-manual .fecha-intento { white-space: nowrap; }
+  .factura-manual .referencia-intento { min-width: 135px; overflow-wrap: anywhere; }
+  .factura-manual .detalle-intento { min-width: 180px; overflow-wrap: anywhere; }
+  .factura-manual .estado-intento { display: inline-block; border-radius: 4px; padding: 3px 7px; background: #eef2f6; color: #334155; font-size: 12px; font-weight: 600; }
+  .factura-manual .estado-creado { background: #e6f4ec; color: #21603c; }
+  .factura-manual .estado-rechazado { background: #fbe9e8; color: #8b302b; }
+  .factura-manual .estado-verificar { background: #fff3d8; color: #694b0d; }
+  .factura-manual .paginacion { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; }
+</style>
 <section class="content-header">
   <h1>Creación de borradores de facturas en SAP desde XML</h1>
 </section>
-<section class="content">
-  <ul class="nav nav-tabs">
+<section class="content factura-manual">
+  <ul class="nav nav-tabs" aria-label="Factura manual">
     <li{% if pestana != 'historial' %} class="active"{% endif %}><a href="?pestana=pruebas">Crear borrador</a></li>
     <li{% if pestana == 'historial' %} class="active"{% endif %}><a href="?pestana=historial">Historial de intentos</a></li>
   </ul>
   {% if pestana != 'historial' %}
-  <p>Selecciona el tipo de factura y sube el XML. Revisa los datos antes de crear el borrador en SAP Calidad.</p>
+  <p class="panel-intro">Selecciona el tipo de factura y sube el XML. Revisa los datos antes de crear el borrador en SAP Calidad.</p>
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   {% if resultado %}
     <div class="alert alert-success" role="status">
@@ -91,7 +116,7 @@
         </div>
         {% endif %}
         {% if token %}
-        <form method="post">
+        <form method="post" class="acciones acciones-formulario">
           {% csrf_token %}
           <input type="hidden" name="accion" value="crear">
           <input type="hidden" name="token" value="{{ token }}">
@@ -107,14 +132,28 @@
       <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
         <input type="hidden" name="accion" value="vista_previa">
-        {{ formulario.as_p }}
-        <button type="submit" class="btn btn-primary">Revisar vista previa</button>
+        {{ formulario.non_field_errors }}
+        <div class="campos">
+          <div class="campo">
+            {{ formulario.tipo.label_tag }}
+            {{ formulario.tipo }}
+            {{ formulario.tipo.errors }}
+          </div>
+          <div class="campo-ancho">
+            {{ formulario.xml.label_tag }}
+            {{ formulario.xml }}
+            {{ formulario.xml.errors }}
+          </div>
+        </div>
+        <div class="acciones acciones-formulario">
+          <button type="submit" class="btn btn-primary">Revisar vista previa</button>
+        </div>
       </form>
     </div>
   </div>
   {% else %}
   {% if intento_impuestos %}
-    <p><a href="?{{ consulta_impuestos }}">Cerrar comparación</a></p>
+    <p><a class="btn btn-default" href="?{{ consulta_impuestos }}">Cerrar comparación</a></p>
     {% if comparacion_guardada.tipo == 'servicio' %}
       {% include "impuestos_xml_servicio_qa.html" with impuestos=comparacion_guardada archivado=True %}
     {% else %}
@@ -123,12 +162,15 @@
   {% endif %}
   <div class="box box-default">
     <div class="box-header with-border"><h2 class="box-title">Mis intentos de creación</h2></div>
-    <div class="box-body table-responsive">
-      <form method="get" class="form-inline">
+    <div class="box-body">
+      <form method="get" class="filtros campos">
         <input type="hidden" name="pestana" value="historial">
+        <div class="campo-ancho">
         <label for="historial_buscar">Buscar</label>
         <input id="historial_buscar" class="form-control" type="search" name="buscar" maxlength="100" value="{{ buscar }}"
                placeholder="Factura, proveedor, entrada o número SAP">
+        </div>
+        <div class="campo">
         <label for="historial_tipo">Tipo de factura</label>
         <select id="historial_tipo" name="tipo" class="form-control">
           <option value="">Todos</option>
@@ -136,6 +178,8 @@
             <option value="{{ valor }}"{% if valor == tipo_filtro %} selected{% endif %}>{{ nombre }}</option>
           {% endfor %}
         </select>
+        </div>
+        <div class="campo">
         <label for="historial_estado">Resultado</label>
         <select id="historial_estado" name="estado" class="form-control">
           <option value="">Todos</option>
@@ -143,28 +187,32 @@
             <option value="{{ estado }}"{% if estado == estado_filtro %} selected{% endif %}>{{ estado }}</option>
           {% endfor %}
         </select>
-        <button type="submit" class="btn btn-primary">Filtrar</button>
-        <a class="btn btn-default" href="?pestana=historial">Limpiar filtros</a>
+        </div>
+        <div class="acciones">
+          <button type="submit" class="btn btn-primary">Filtrar</button>
+          <a class="btn btn-default" href="?pestana=historial">Limpiar filtros</a>
+        </div>
       </form>
-      <table class="table table-striped">
+      <div class="table-responsive">
+      <table class="table table-hover historial-tabla">
         <thead><tr><th>Fecha</th><th>Factura</th><th>Tipo</th><th>Resultado</th><th>Proveedor SAP</th><th>Entrada SAP</th><th>Borrador SAP</th><th>Detalle</th></tr></thead>
         <tbody>
           {% for intento in historial %}
             <tr>
-              <td>{{ intento.creado|date:"d/m/Y H:i" }}</td>
-              <td>{{ intento.referencia|default:"Sin referencia guardada" }}</td>
+              <td class="fecha-intento">{{ intento.creado|date:"d/m/Y H:i" }}</td>
+              <td class="referencia-intento"><strong>{{ intento.referencia|default:"Sin referencia guardada" }}</strong></td>
               <td>{% if intento.tipo == 'mercancia' %}Mercancía{% elif intento.tipo == 'servicio' %}De servicio{% else %}&mdash;{% endif %}</td>
-              <td>{{ intento.estado }}</td>
+              <td><span class="estado-intento{% if intento.estado == 'Borrador creado' %} estado-creado{% elif intento.estado == 'Rechazado por SAP' %} estado-rechazado{% elif intento.estado == 'Por verificar' %} estado-verificar{% endif %}">{{ intento.estado }}</span></td>
               <td>{{ intento.proveedor_sap|default:"—" }}</td>
               <td>{{ intento.entrada_sap|default:"—" }}</td>
               <td>{% if intento.numero_sap != None %}Número {{ intento.numero_sap }}<br>{% endif %}
                 {% if intento.doc_entry != None %}ID interno {{ intento.doc_entry }}{% else %}&mdash;{% endif %}</td>
-              <td>
+              <td class="detalle-intento">
                 {% if intento.error_http %}HTTP {{ intento.error_http }}{% endif %}
                 {% if intento.error_codigo %} · SAP {{ intento.error_codigo }}{% endif %}
                 {% if intento.detalle %}<div>{{ intento.detalle }}</div>{% endif %}
                 {% if intento.comparacion_impuestos %}
-                  <a href="?{{ consulta_impuestos }}&amp;impuestos={{ intento.pk }}">Ver impuestos</a>
+                  <a class="btn btn-default btn-xs" href="?{{ consulta_impuestos }}&amp;impuestos={{ intento.pk }}">Ver impuestos</a>
                 {% endif %}
               </td>
             </tr>
@@ -173,11 +221,12 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
       {% if historial.has_other_pages %}
-        <nav aria-label="Historial de intentos">
-          {% if historial.has_previous %}<a href="?{{ filtros_historial }}&amp;pagina={{ historial.previous_page_number }}">Anterior</a>{% endif %}
+        <nav class="paginacion" aria-label="Páginas del historial de intentos">
+          {% if historial.has_previous %}<a class="btn btn-default btn-sm" href="?{{ filtros_historial }}&amp;pagina={{ historial.previous_page_number }}">Anterior</a>{% endif %}
           <span>Página {{ historial.number }} de {{ historial.paginator.num_pages }}</span>
-          {% if historial.has_next %}<a href="?{{ filtros_historial }}&amp;pagina={{ historial.next_page_number }}">Siguiente</a>{% endif %}
+          {% if historial.has_next %}<a class="btn btn-default btn-sm" href="?{{ filtros_historial }}&amp;pagina={{ historial.next_page_number }}">Siguiente</a>{% endif %}
         </nav>
       {% endif %}
     </div>
