@@ -171,8 +171,12 @@ def ejecutar_prueba(request, contexto):
         proveedor_sap=vista['documento']['CardCode'][:32],
         entrada_sap=str(vista.get('entrada_sap') or '')[:64])
     try:
-        resultado = consultar_sap(conexion, vista['factura'], tipo,
-                                   crear=True, antes_de_crear=reservar)
+        from interlocutorc.cola_borrador_qa import turno_sap
+        with turno_sap() as libre:
+            if not libre:
+                raise ErrorBorrador('SAP está procesando otra factura. Genere una nueva vista previa en unos segundos.')
+            resultado = consultar_sap(conexion, vista['factura'], tipo,
+                                       crear=True, antes_de_crear=reservar)
     except RechazoSAP as error:
         rechazo_confirmado = error.http == 400 and bool(error.codigo and error.detalle)
         historial.estado = 'Rechazado por SAP' if rechazo_confirmado else 'Por verificar'

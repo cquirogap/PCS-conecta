@@ -30,7 +30,8 @@
 </section>
 <section class="content factura-manual">
   <ul class="nav nav-tabs" aria-label="Factura manual">
-    <li{% if pestana != 'historial' %} class="active"{% endif %}><a href="?pestana=pruebas">Crear borrador</a></li>
+    <li{% if pestana != 'historial' %} class="active"{% endif %}><a href="?pestana=pruebas">Un XML</a></li>
+    <li><a href="{% url 'borradores-lote-qa' %}">Varios XML</a></li>
     <li{% if pestana == 'historial' %} class="active"{% endif %}><a href="?pestana=historial">Historial de intentos</a></li>
   </ul>
   {% if pestana != 'historial' %}

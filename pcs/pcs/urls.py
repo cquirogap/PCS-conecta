@@ -23,6 +23,7 @@ from interlocutorc.router import router_posts
 from pcs import settings
 from interlocutorc import views as interlocutorc_views
 from interlocutorc.piloto_borrador_views import piloto_borrador
+from interlocutorc.borradores_odoo_views import BorradoresOdoo, lote_manual_sap, seguimiento_odoo
 from configuracion import views as configuracion_views
 
 from rest_framework.authtoken import views as views_api
@@ -38,6 +39,12 @@ urlpatterns.extend(
         # Administracion
         url(r'^administracion/$', interlocutorc_views.panel_administracion, name="admin-panel"),
         url(r'^administracion/pruebas/borrador-mercancia/$', piloto_borrador, name='piloto-borrador-mercancia'),
+        url(r'^api/odoo/v1/borradores/$', BorradoresOdoo.as_view()),
+        url(r'^api/odoo/v1/borradores/(?P<clave>[a-f0-9]{64})/$', BorradoresOdoo.as_view()),
+        url(r'^administracion/nivel-servicio/facturas-odoo/$', seguimiento_odoo, name='borradores-odoo-qa'),
+        url(r'^administracion/nivel-servicio/facturas-odoo/(?P<pk>[1-9][0-9]{0,9})/$', seguimiento_odoo, name='borrador-odoo-qa'),
+        url(r'^administracion/nivel-servicio/lotes/$', lote_manual_sap, name='borradores-lote-qa'),
+        url(r'^administracion/nivel-servicio/lotes/(?P<lote>[a-f0-9]{32})/$', lote_manual_sap, name='borradores-lote-qa'),
         url(r'^ayuda/$', interlocutorc_views.panel_ayuda, name="admin-panel"),
         url(r'^prueba/$', interlocutorc_views.tarea_correo_pedido),
         url(r'^prueba_factura/$', interlocutorc_views.pruebacorreosfactura),

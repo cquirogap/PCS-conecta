@@ -34,6 +34,19 @@ class RechazoSAP(ErrorBorrador):
             u'SAP rechazó la creación del borrador (HTTP {}). {}'.format(self.http, mensaje))
 
 
+class LecturaSAP(ErrorBorrador):
+    pass
+
+
+class DocumentoExistente(ErrorBorrador):
+    def __init__(self, recurso, documento):
+        self.recurso = recurso
+        self.documento = documento
+        super(DocumentoExistente, self).__init__(
+            'SAP ya tiene un documento con el proveedor y numero indicados. '
+            'Revise {} (DocEntry {}).'.format(recurso, documento.get('DocEntry')))
+
+
 def configuracion_qa(sociedad_esperada=None):
     base = os.environ.get('CONECTA_PILOTO_SAP_URL', '').rstrip('/')
     sociedad = os.environ.get('CONECTA_PILOTO_SAP_COMPANY', '')
@@ -74,23 +87,25 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
     def leer(recurso, params=None):
         respuesta = solicitar('GET', recurso, params=params)
         if respuesta.status_code != 200:
-            raise ErrorBorrador('No fue posible consultar {} en SAP (HTTP {}).'.format(
+            raise LecturaSAP('No fue posible consultar {} en SAP (HTTP {}).'.format(
                 recurso, respuesta.status_code))
         try:
             resultado = respuesta.json()
         except ValueError:
-            raise ErrorBorrador('SAP devolvió una respuesta de lectura inválida.')
+            raise LecturaSAP('SAP devolvió una respuesta de lectura inválida.')
         if not isinstance(resultado, dict):
-            raise ErrorBorrador('SAP devolvió una respuesta de lectura inesperada.')
+            raise LecturaSAP('SAP devolvió una respuesta de lectura inesperada.')
         return resultado
 
     auth = solicitar('POST', 'Login', json={
         'CompanyDB': sociedad, 'UserName': usuario, 'Password': clave})
     if auth.status_code != 200 or not sesion.cookies.get('B1SESSION'):
-        raise ErrorBorrador('Falló el inicio de sesión en SAP Calidad.')
+        raise LecturaSAP('Falló el inicio de sesión en SAP Calidad.')
     try:
         automatico = 'entrada' not in options
-        if options.get('tipo') == 'servicio':
+        if 'preparado' in options:
+            documento = options['preparado']
+        elif options.get('tipo') == 'servicio':
             documento, hallazgo = preparar_servicio(leer, factura)
         else:
             if automatico:
@@ -110,15 +125,26 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
                 raise
         filtro = "CardCode eq '{}' and NumAtCard eq '{}'".format(
             documento['CardCode'].replace("'", "''"), documento['NumAtCard'].replace("'", "''"))
-        for recurso in ('Drafts', 'PurchaseInvoices'):
+        if options.get('correlacion'):
+            filtro_borradores = filtro + " and DocObjectCode eq '18'"
+        else:
+            filtro_borradores = filtro
+        for recurso, condicion in (('Drafts', filtro_borradores), ('PurchaseInvoices', filtro)):
             resultados = leer(recurso, {
-                '$select': 'DocEntry,DocNum', '$filter': filtro, '$top': 1}).get('value')
+                '$select': 'DocEntry,DocNum,Comments', '$filter': condicion, '$top': 2}).get('value')
             if not isinstance(resultados, list):
-                raise ErrorBorrador('No se pudo comprobar si existe un documento duplicado.')
+                raise LecturaSAP('No se pudo comprobar si existe un documento duplicado.')
             if resultados:
-                raise ErrorBorrador('SAP ya tiene un documento con el proveedor y número indicados. '
-                                   'Revise {} (DocEntry {}).'.format(
-                                       recurso, resultados[0].get('DocEntry')))
+                propio = next((fila for fila in resultados
+                               if options.get('reconciliar') and recurso == 'Drafts'
+                               and fila.get('Comments') == options['correlacion']), None)
+                if propio:
+                    id_sap = int(propio['DocEntry'])
+                    resultado = leer('Drafts({})'.format(id_sap))
+                    return confirmar(factura, resultado, documento, options, conservar_respuesta=True)
+                raise DocumentoExistente(recurso, resultados[0])
+        if options.get('reconciliar'):
+            return None
         if not options['crear']:
             if automatico:
                 return {'hallazgo': hallazgo, 'documento': documento}
@@ -137,22 +163,29 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
             resultado = {}
         if not isinstance(resultado, dict) or not resultado.get('DocEntry'):
             raise ErrorBorrador('SAP respondió sin DocEntry. Busque el borrador antes de repetir.')
-        confirmado = {k: resultado.get(k) for k in ('DocEntry', 'DocNum', 'DocTotal')}
-        if options.get('tipo') == 'servicio':
-            if 'impuestos_xml' in factura:
-                confirmado['comparacion_impuestos'] = factura['impuestos_xml']
-        elif len(factura) > 10:
-            comparacion = comparar_impuestos(factura[10], resultado, documento,
-                                            incluir_coincidencias=True)
-            confirmado['comparacion_impuestos'] = comparacion
-            if comparacion.get('incompleto') or comparacion.get('hay_diferencias'):
-                confirmado['aviso_impuestos'] = comparacion
-        return confirmado
+        return confirmar(factura, resultado, documento, options,
+                         conservar_respuesta='preparado' in options)
     finally:
         try:
             solicitar('POST', 'Logout')
         except requests.RequestException:
             pass
+
+
+def confirmar(factura, resultado, documento, options, conservar_respuesta=False):
+    confirmado = {k: resultado.get(k) for k in ('DocEntry', 'DocNum', 'DocTotal')}
+    if options.get('tipo') == 'servicio':
+        if 'impuestos_xml' in factura:
+            confirmado['comparacion_impuestos'] = factura['impuestos_xml']
+    elif len(factura) > 10:
+        comparacion = comparar_impuestos(factura[10], resultado, documento,
+                                        incluir_coincidencias=True)
+        confirmado['comparacion_impuestos'] = comparacion
+        if comparacion.get('incompleto') or comparacion.get('hay_diferencias'):
+            confirmado['aviso_impuestos'] = comparacion
+    if conservar_respuesta:
+        confirmado['respuesta_sap'] = resultado
+    return confirmado
 
 
 def preparar_mercancia(leer, factura, entrada, proveedor, lineas_base):
