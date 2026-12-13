@@ -1,46 +1,105 @@
 {% extends "admin_base.html" %}
 {% block content %}
-<section class="content-header"><h1>Creación manual de borradores por lote</h1></section>
-<section class="content">
-  <p><a class="btn btn-default" href="{% url 'piloto-borrador-mercancia' %}">Un XML</a>
-  {% if lote %}<a class="btn btn-default" href="{% url 'borradores-lote-qa' %}">Nuevo lote</a>{% endif %}</p>
-{% if lote %}
-<div class="box box-primary"><div class="box-body">
-  {% if confirmar %}
-  <form method="post">{% csrf_token %}<button name="accion" value="confirmar" class="btn btn-primary">Encolar facturas aptas</button></form>
+{% include "borradores_qa_estilos.html" %}
+<section class="content-header">
+  <h1>Creación manual de borradores de facturas en SAP desde XML</h1>
+</section>
+<section class="content borradores-qa">
+  {% if seguimiento or lote %}
+    {% include "factura_manual_pestanas.html" with activa="lotes" only %}
+  {% else %}
+    {% include "factura_manual_pestanas.html" with activa="varios" only %}
   {% endif %}
-  {% if activa %}
-    <p>Conecta procesa una factura a la vez en segundo plano. <a href="">Actualizar estado</a></p>
-    <form method="post">{% csrf_token %}<button name="accion" value="verificar" class="btn btn-default">Verificar conexión ahora</button></form>
-  {% endif %}
-  <div class="table-responsive"><table class="table table-hover">
-    <thead><tr><th>Archivo</th><th>Referencia</th><th>Proveedor</th><th>Tipo</th><th>Estado</th><th>Resultado en SAP</th></tr></thead>
-    <tbody>{% for f, estado_fila, resultado in filas %}
-      <tr><td>{{ f.nombre_xml }}</td><td>{{ f.referencia }}</td><td>{{ f.proveedor|default:"—" }}</td>
-      <td>{% if f.tipo == 'servicio' %}De servicio{% elif f.tipo == 'mercancia' %}Con pedido{% else %}Por clasificar{% endif %}</td>
-      <td>{{ estado_fila }}</td><td>{{ resultado.mensaje }}{% if resultado.DocEntry %} · SAP {{ resultado.DocNum|default:"—" }} (ID {{ resultado.DocEntry }}){% endif %}</td></tr>
-      {% if resultado.comparacion_impuestos %}
-        <tr><td colspan="6"><details><summary>Ver impuestos de {{ f.referencia }}</summary>
-        {% if resultado.comparacion_impuestos.tipo == 'servicio' %}
-          {% include "impuestos_xml_servicio_qa.html" with impuestos=resultado.comparacion_impuestos archivado=True %}
-        {% else %}
-          {% include "comparacion_impuestos_borrador_qa.html" with aviso=resultado.comparacion_impuestos borrador_id=resultado.DocEntry archivado=True %}
-        {% endif %}
-        </details></td></tr>
+
+  {% if lote %}
+    <div class="box box-primary">
+      <div class="box-header with-border">
+        <h2 class="box-title">Detalle del lote</h2>
+      </div>
+      {% if confirmar or activa %}
+        <div class="box-body">
+          {% if activa %}<p>Conecta procesa una factura a la vez en segundo plano.</p>{% endif %}
+          <div class="acciones">
+            {% if confirmar %}
+              <form method="post">{% csrf_token %}<button name="accion" value="confirmar" class="btn btn-primary">Encolar facturas aptas</button></form>
+            {% endif %}
+            {% if activa %}
+              <a class="btn btn-default" href="{% url 'borradores-lote-qa' lote=lote %}">Actualizar estado</a>
+              <form method="post">{% csrf_token %}<button name="accion" value="verificar" class="btn btn-default">Verificar conexión ahora</button></form>
+            {% endif %}
+          </div>
+        </div>
       {% endif %}
-    {% endfor %}</tbody>
-  </table></div>
-</div></div>
-{% else %}
-  <div class="box box-primary"><div class="box-body">
-    {% if error %}<p class="alert alert-info">{{ error }}</p>{% endif %}
-    <form method="post" enctype="multipart/form-data">{% csrf_token %}
-      <div class="form-group"><label for="xml-lote">Archivos XML</label><input id="xml-lote" type="file" accept=".xml" name="xml" multiple required>
-      <p class="help-block">Hasta 10 archivos por lote. La vista previa indica cuáles se pueden encolar.</p></div>
-      <button class="btn btn-primary">Revisar lote</button>
-    </form>
-  </div></div>
-  {% if lotes_recientes %}<h2>Lotes recientes</h2><ul>{% for clave, fecha in lotes_recientes %}<li><a href="{% url 'borradores-lote-qa' lote=clave %}">Ver lote del {{ fecha|date:"Y-m-d H:i:s" }}</a></li>{% endfor %}</ul>{% endif %}
-{% endif %}
+      <div class="table-responsive">
+        <table class="table table-hover tabla">
+          <thead><tr><th>Archivo</th><th>Referencia</th><th>Proveedor</th><th>Tipo</th><th>Estado</th><th>Resultado en SAP</th></tr></thead>
+          <tbody>
+            {% for f, estado_fila, resultado in filas %}
+              <tr>
+                <td>{{ f.nombre_xml }}</td><td class="referencia">{{ f.referencia }}</td><td>{{ f.proveedor|default:"—" }}</td>
+                <td>{% if f.tipo == 'servicio' %}De servicio{% elif f.tipo == 'mercancia' %}Con pedido{% else %}Por clasificar{% endif %}</td>
+                <td><span class="estado estado-{{ f.estado }}">{{ estado_fila }}</span></td>
+                <td>{{ resultado.mensaje }}{% if resultado.DocEntry %} · SAP {{ resultado.DocNum|default:"—" }} (ID {{ resultado.DocEntry }}){% endif %}</td>
+              </tr>
+              {% if resultado.comparacion_impuestos %}
+                <tr><td colspan="6"><details><summary>Ver impuestos de {{ f.referencia }}</summary>
+                  {% if resultado.comparacion_impuestos.tipo == 'servicio' %}
+                    {% include "impuestos_xml_servicio_qa.html" with impuestos=resultado.comparacion_impuestos archivado=True %}
+                  {% else %}
+                    {% include "comparacion_impuestos_borrador_qa.html" with aviso=resultado.comparacion_impuestos borrador_id=resultado.DocEntry archivado=True %}
+                  {% endif %}
+                </details></td></tr>
+              {% endif %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% elif seguimiento %}
+    <div class="box box-primary">
+      <div class="box-header with-border"><h2 class="box-title">Mis lotes de XML</h2></div>
+      <div class="table-responsive">
+        <table class="table table-hover tabla">
+          <thead><tr><th>Fecha de carga</th><th>XML</th><th>En cola o en proceso</th><th>Borradores creados</th><th><span class="sr-only">Detalle</span></th></tr></thead>
+          <tbody>
+            {% for registro in pagina %}
+              <tr>
+                <td class="sin-salto">{{ registro.fecha|date:"d/m/Y H:i" }}</td>
+                <td>{{ registro.archivos }}</td>
+                <td>{{ registro.en_cola }}</td>
+                <td>{{ registro.creados }}</td>
+                <td><a class="btn btn-default btn-sm sin-salto" href="{% url 'borradores-lote-qa' lote=registro.lote %}">Ver lote</a></td>
+              </tr>
+            {% empty %}
+              <tr><td class="vacio" colspan="5">Aún no has cargado lotes de XML.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pagina.paginator.num_pages > 1 %}
+        <div class="box-footer acciones paginacion">
+          {% if pagina.has_previous %}<a class="btn btn-default btn-sm" href="?vista=seguimiento&amp;pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+          <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+          {% if pagina.has_next %}<a class="btn btn-default btn-sm" href="?vista=seguimiento&amp;pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+        </div>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="box box-primary">
+      <div class="box-header with-border"><h2 class="box-title">Cargar facturas por lote</h2></div>
+      <div class="box-body">
+        {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+        <form method="post" enctype="multipart/form-data">
+          {% csrf_token %}
+          <div class="form-group">
+            <label for="xml-lote">Archivos XML</label>
+            <input id="xml-lote" type="file" accept=".xml" name="xml" multiple required aria-describedby="ayuda-xml-lote">
+            <p id="ayuda-xml-lote" class="help-block">Hasta 10 archivos por lote. La vista previa indica cuáles se pueden encolar.</p>
+          </div>
+          <button class="btn btn-primary" type="submit">Revisar lote</button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
 </section>
 {% endblock %}

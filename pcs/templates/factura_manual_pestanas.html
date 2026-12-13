@@ -1,0 +1,16 @@
+<nav class="manual-tabs" aria-label="Factura manual">
+  <ul class="nav nav-tabs">
+    <li{% if activa == 'individual' %} class="active"{% endif %}>
+      <a href="{% url 'piloto-borrador-mercancia' %}?pestana=pruebas"{% if activa == 'individual' %} aria-current="page"{% endif %}>Un XML</a>
+    </li>
+    <li{% if activa == 'varios' %} class="active"{% endif %}>
+      <a href="{% url 'borradores-lote-qa' %}"{% if activa == 'varios' %} aria-current="page"{% endif %}>Varios XML</a>
+    </li>
+    <li{% if activa == 'historial' %} class="active"{% endif %}>
+      <a href="{% url 'piloto-borrador-mercancia' %}?pestana=historial"{% if activa == 'historial' %} aria-current="page"{% endif %}>Historial de intentos</a>
+    </li>
+    <li{% if activa == 'lotes' %} class="active"{% endif %}>
+      <a href="{% url 'borradores-lote-qa' %}?vista=seguimiento"{% if activa == 'lotes' %} aria-current="page"{% endif %}>Seguimiento de lotes</a>
+    </li>
+  </ul>
+</nav>

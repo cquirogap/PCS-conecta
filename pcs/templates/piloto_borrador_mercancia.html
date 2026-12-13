@@ -29,11 +29,11 @@
   <h1>Creación manual de borradores de facturas en SAP desde XML</h1>
 </section>
 <section class="content factura-manual">
-  <ul class="nav nav-tabs" aria-label="Factura manual">
-    <li{% if pestana != 'historial' %} class="active"{% endif %}><a href="?pestana=pruebas">Un XML</a></li>
-    <li><a href="{% url 'borradores-lote-qa' %}">Varios XML</a></li>
-    <li{% if pestana == 'historial' %} class="active"{% endif %}><a href="?pestana=historial">Historial de intentos</a></li>
-  </ul>
+  {% if pestana == 'historial' %}
+    {% include "factura_manual_pestanas.html" with activa="historial" only %}
+  {% else %}
+    {% include "factura_manual_pestanas.html" with activa="individual" only %}
+  {% endif %}
   {% if pestana != 'historial' %}
   <p class="panel-intro">Selecciona el tipo de factura y sube el XML. Revisa los datos antes de crear el borrador en SAP Calidad.</p>
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}

@@ -4,7 +4,9 @@ from __future__ import unicode_literals
 import json
 from contextlib import contextmanager
 
-from django.test import TestCase
+from django.contrib.auth.models import User
+from django.test import Client, TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from . import cola_borrador_qa as cola
@@ -105,3 +107,55 @@ class ColaBorradorQA(TestCase):
         self.assertFalse(estado['pausada'])
         self.assertEqual(estado['intentos'][-1]['origen'], 'manual')
         self.assertEqual(estado['intentos'][-1]['resultado'], 'restablecida')
+
+
+class SeguimientoBorradoresQA(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user('seguimiento-qa', is_staff=True)
+        self.client = Client(HTTP_HOST='pruebanv.pcsocial.org')
+        self.client.force_login(self.admin)
+        self.manual = reverse('piloto-borrador-mercancia')
+        self.lotes = reverse('borradores-lote-qa')
+        self.odoo = reverse('borradores-odoo-qa')
+        self.lote = 'a' * 32
+
+    def solicitud(self, referencia, **campos):
+        datos = {
+            'clave': referencia, 'usuario_id': self.admin.pk, 'origen': 'lote',
+            'lote': self.lote, 'referencia': referencia, 'proveedor': 'QA',
+            'tipo': 'servicio', 'solicitud': '{"archivo": "prueba.xml"}',
+        }
+        datos.update(campos)
+        return SolicitudBorradorQA.objects.create(**datos)
+
+    def test_pestanas_siguen_visibles_al_abrir_lotes(self):
+        self.solicitud('LOTE-QA', estado='revision')
+        detalle = reverse('borradores-lote-qa', kwargs={'lote': self.lote})
+        for url in (self.manual, self.manual + '?pestana=historial', self.lotes,
+                    self.lotes + '?vista=seguimiento', detalle):
+            respuesta = self.client.get(url, secure=True)
+            for titulo in ('Un XML', 'Varios XML', 'Historial de intentos', 'Seguimiento de lotes'):
+                self.assertContains(respuesta, titulo)
+            self.assertContains(respuesta, 'aria-current="page"', count=1)
+
+    def test_seguimiento_de_lotes_conserva_usuario_y_origen(self):
+        self.solicitud('LOTE-PENDIENTE')
+        self.solicitud('LOTE-CREADO', estado='impuestos')
+        otro = User.objects.create_user('otro-qa', is_staff=True)
+        otro_lote = 'b' * 32
+        self.solicitud('LOTE-OTRO', usuario_id=otro.pk, lote=otro_lote)
+        self.solicitud('FACTURA-ODOO', origen='odoo', lote='')
+
+        respuesta = self.client.get(self.lotes, {'vista': 'seguimiento'}, secure=True)
+        registros = list(respuesta.context['pagina'])
+        self.assertEqual(len(registros), 1)
+        registro = registros[0]
+        self.assertEqual(registro['lote'], self.lote)
+        self.assertEqual((registro['archivos'], registro['en_cola'], registro['creados']), (2, 1, 1))
+        detalle_otro = reverse('borradores-lote-qa', kwargs={'lote': otro_lote})
+        self.assertEqual(self.client.get(detalle_otro, secure=True).status_code, 404)
+
+        respuesta = self.client.get(self.odoo, secure=True)
+        self.assertContains(respuesta, 'FACTURA-ODOO')
+        self.assertNotContains(respuesta, 'LOTE-PENDIENTE')
+        self.assertContains(respuesta, 'Seguimiento de lotes manuales')

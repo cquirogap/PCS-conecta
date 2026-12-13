@@ -1,46 +1,142 @@
 {% extends "admin_base.html" %}
 {% block content %}
-<section class="content-header"><h1>Seguimiento de facturas enviadas desde Odoo a SAP</h1></section>
-<section class="content">
-{% if fila %}
-  <p><a class="btn btn-default" href="{% url 'borradores-odoo-qa' %}?{{ filtros }}">Volver al seguimiento</a></p>
-  <div class="box box-primary">
-    <div class="box-header with-border"><h2 class="box-title">{{ fila.referencia }} · {{ estado_actual }}</h2></div>
-    <div class="box-body">
-      <p>{{ fila.proveedor }} · Recibido {{ fila.creado|date:"Y-m-d H:i:s" }}{% if fila.ejecutado %} · Enviado {{ fila.ejecutado|date:"Y-m-d H:i:s" }}{% endif %}</p>
-      {% if resultado.mensaje %}<p class="alert alert-info">{{ resultado.codigo_sap }} {{ resultado.mensaje }}</p>{% endif %}
-      {% if resultado.DocEntry %}<p>Documento SAP {{ resultado.DocNum|default:"—" }} · ID interno {{ resultado.DocEntry }}</p>{% endif %}
-      <details open><summary>Recibido de Odoo</summary><pre>{{ recibido }}</pre></details>
-      <details><summary>Enviado a SAP</summary><pre>{{ enviado }}</pre></details>
-      <details><summary>Respuesta de SAP</summary><pre>{{ respuesta }}</pre></details>
-      <details><summary>Historial de intentos</summary>
-      <table class="table"><thead><tr><th>Fecha</th><th>Origen</th><th>Etapa</th><th>Resultado</th><th>Detalle</th></tr></thead>
-      <tbody>{% for intento in resultado.intentos %}<tr><td>{{ intento.fecha }}</td><td>{{ intento.origen }}</td><td>{{ intento.etapa }}</td><td>{{ intento.resultado }}</td><td>{{ intento.detalle }}{% if intento.llamadas_sap %}
-        <details><summary>{{ intento.llamadas_sap|length }} llamadas SAP</summary>
-        <ul>{% for llamada in intento.llamadas_sap %}<li>{{ llamada.metodo }} {{ llamada.recurso }} · {{ llamada.http|default:"Sin respuesta" }} · {{ llamada.duracion_ms }} ms</li>{% endfor %}</ul>
-        </details>{% endif %}</td></tr>{% endfor %}</tbody></table>
-      </details>
+{% include "borradores_qa_estilos.html" %}
+<section class="content-header">
+  <h1>Seguimiento de facturas enviadas desde Odoo a SAP</h1>
+</section>
+<section class="content borradores-qa">
+  {% if fila %}
+    <div class="encabezado">
+      <a class="btn btn-default" href="{% url 'borradores-odoo-qa' %}{% if consulta %}?{{ consulta }}{% endif %}">Volver al seguimiento</a>
     </div>
-  </div>
-{% else %}
-  <div class="box box-primary"><div class="box-body">
-    <form method="get" class="form-inline">
-      <label for="odoo-buscar">Buscar</label> <input class="form-control" id="odoo-buscar" name="buscar" value="{{ buscar }}" placeholder="Referencia, proveedor o número SAP">
-      <label for="odoo-desde">Desde</label> <input type="date" class="form-control" id="odoo-desde" name="desde" value="{{ desde|default_if_none:'' }}">
-      <label for="odoo-tipo">Tipo</label> <select id="odoo-tipo" name="tipo" class="form-control"><option value="">Todos</option><option value="mercancia"{% if tipo == 'mercancia' %} selected{% endif %}>Con pedido</option><option value="servicio"{% if tipo == 'servicio' %} selected{% endif %}>De servicio</option></select>
-      <label for="odoo-estado">Estado</label> <select id="odoo-estado" name="estado" class="form-control"><option value="">Todos</option>{% for codigo, texto in estados %}<option value="{{ codigo }}"{% if estado == codigo %} selected{% endif %}>{{ texto }}</option>{% endfor %}</select>
-      <button class="btn btn-primary" type="submit">Filtrar</button>
-    </form>
-  </div><div class="table-responsive"><table class="table table-hover">
-    <thead><tr><th>Recepción</th><th>Referencia</th><th>Proveedor</th><th>Tipo</th><th>Estado</th><th>Número SAP</th><th></th></tr></thead>
-    <tbody>{% for f, estado_fila in filas %}
-    <tr><td>{{ f.creado|date:"Y-m-d H:i" }}</td><td>{{ f.referencia }}</td><td>{{ f.proveedor }}</td><td>{% if f.tipo == 'servicio' %}De servicio{% else %}Con pedido{% endif %}</td><td>{{ estado_fila }}</td><td>{{ f.doc_num|default:"—" }}</td><td><a href="{% url 'borrador-odoo-qa' pk=f.pk %}?{{ filtros }}">Ver detalle</a></td></tr>
-    {% empty %}<tr><td colspan="7">No hay solicitudes de Odoo para estos filtros.</td></tr>{% endfor %}</tbody>
-  </table></div><div class="box-footer">
-    {% if pagina.has_previous %}<a href="?{{ filtros }}&amp;pagina={{ pagina.previous_page_number }}">Anterior</a> · {% endif %}
-    Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
-    {% if pagina.has_next %} · <a href="?{{ filtros }}&amp;pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
-  </div></div>
-{% endif %}
+    <div class="box box-primary">
+      <div class="box-body">
+        <div class="encabezado">
+          <h2>Factura {{ fila.referencia }}</h2>
+          <span class="estado estado-{{ fila.estado }}">{{ estado_actual }}</span>
+        </div>
+        {% if resultado.mensaje %}
+          <div class="alert {% if fila.estado == 'fallido' %}alert-danger{% else %}alert-info{% endif %}">
+            {% if resultado.codigo_sap %}<strong>{{ resultado.codigo_sap }}</strong> · {% endif %}{{ resultado.mensaje }}
+          </div>
+        {% endif %}
+        <dl class="datos">
+          <div><dt>Proveedor SAP</dt><dd>{{ fila.proveedor|default:"—" }}</dd></div>
+          <div><dt>Tipo de factura</dt><dd>{% if fila.tipo == 'servicio' %}De servicio{% else %}Con pedido{% endif %}</dd></div>
+          <div><dt>Recibida de Odoo</dt><dd>{{ fila.creado|date:"d/m/Y H:i:s" }}</dd></div>
+          <div><dt>Enviada a SAP</dt><dd>{{ fila.ejecutado|date:"d/m/Y H:i:s"|default:"—" }}</dd></div>
+          <div><dt>Número SAP</dt><dd>{{ resultado.DocNum|default:"—" }}</dd></div>
+          <div><dt>ID interno SAP</dt><dd>{{ resultado.DocEntry|default:"—" }}</dd></div>
+        </dl>
+      </div>
+    </div>
+    {% if resultado.comparacion_impuestos %}
+      {% if resultado.comparacion_impuestos.tipo == 'servicio' %}
+        {% include "impuestos_xml_servicio_qa.html" with impuestos=resultado.comparacion_impuestos archivado=True %}
+      {% else %}
+        {% include "comparacion_impuestos_borrador_qa.html" with aviso=resultado.comparacion_impuestos borrador_id=resultado.DocEntry archivado=True %}
+      {% endif %}
+    {% endif %}
+    <details class="panel-datos" open>
+      <summary>Recibido de Odoo</summary>
+      <div class="contenido"><pre>{{ recibido }}</pre></div>
+    </details>
+    <details class="panel-datos">
+      <summary>Enviado a SAP</summary>
+      <div class="contenido"><pre>{{ enviado }}</pre></div>
+    </details>
+    <details class="panel-datos">
+      <summary>Respuesta de SAP</summary>
+      <div class="contenido"><pre>{{ respuesta }}</pre></div>
+    </details>
+    <details class="panel-datos">
+      <summary>Historial de intentos</summary>
+      <div class="contenido table-responsive">
+        <table class="table tabla">
+          <thead><tr><th>Fecha</th><th>Origen</th><th>Etapa</th><th>Resultado</th><th>Detalle</th></tr></thead>
+          <tbody>
+            {% for intento in resultado.intentos %}
+              <tr>
+                <td>{{ intento.fecha }}</td><td>{{ intento.origen }}</td><td>{{ intento.etapa }}</td><td>{{ intento.resultado }}</td>
+                <td>{{ intento.detalle }}
+                  {% if intento.llamadas_sap %}
+                    <details><summary>{{ intento.llamadas_sap|length }} llamadas SAP</summary>
+                      <ul>{% for llamada in intento.llamadas_sap %}<li>{{ llamada.metodo }} {{ llamada.recurso }} · {{ llamada.http|default:"Sin respuesta" }} · {{ llamada.duracion_ms }} ms</li>{% endfor %}</ul>
+                    </details>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td class="vacio" colspan="5">Aún no hay intentos registrados.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% else %}
+    <div class="encabezado">
+      <p class="text-muted">Consulta el estado y el resultado en SAP de las solicitudes de Odoo.</p>
+      <a class="btn btn-default" href="{% url 'borradores-lote-qa' %}?vista=seguimiento">Seguimiento de lotes manuales</a>
+    </div>
+    <div class="box box-primary">
+      <div class="box-body">
+        <form method="get" class="filtros" aria-label="Filtros de facturas Odoo">
+          <div class="campo campo-busqueda">
+            <label for="odoo-buscar">Buscar</label>
+            <input class="form-control" id="odoo-buscar" name="buscar" value="{{ buscar }}" placeholder="Referencia, proveedor o número SAP">
+          </div>
+          <div class="campo">
+            <label for="odoo-desde">Desde</label>
+            <input type="date" class="form-control" id="odoo-desde" name="desde" value="{{ desde|default_if_none:'' }}">
+          </div>
+          <div class="campo">
+            <label for="odoo-tipo">Tipo de factura</label>
+            <select id="odoo-tipo" name="tipo" class="form-control">
+              <option value="">Todos</option>
+              <option value="mercancia"{% if tipo == 'mercancia' %} selected{% endif %}>Con pedido</option>
+              <option value="servicio"{% if tipo == 'servicio' %} selected{% endif %}>De servicio</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="odoo-estado">Estado</label>
+            <select id="odoo-estado" name="estado" class="form-control">
+              <option value="">Todos</option>
+              {% for codigo, texto in estados %}<option value="{{ codigo }}"{% if estado == codigo %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="acciones">
+            <button class="btn btn-primary" type="submit">Filtrar</button>
+            {% if buscar or desde or tipo or estado %}<a class="btn btn-default" href="{% url 'borradores-odoo-qa' %}">Limpiar</a>{% endif %}
+          </div>
+        </form>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover tabla">
+          <thead><tr><th>Recepción</th><th>Referencia</th><th>Proveedor</th><th>Tipo</th><th>Estado</th><th>Número SAP</th><th><span class="sr-only">Detalle</span></th></tr></thead>
+          <tbody>
+            {% for f, estado_fila in filas %}
+              <tr>
+                <td class="sin-salto">{{ f.creado|date:"d/m/Y H:i" }}</td>
+                <td class="referencia">{{ f.referencia }}</td><td>{{ f.proveedor }}</td>
+                <td>{% if f.tipo == 'servicio' %}De servicio{% else %}Con pedido{% endif %}</td>
+                <td><span class="estado estado-{{ f.estado }}">{{ estado_fila }}</span></td>
+                <td>{{ f.doc_num|default:"—" }}</td>
+                <td><a class="btn btn-default btn-sm sin-salto" href="{% url 'borrador-odoo-qa' pk=f.pk %}{% if consulta %}?{{ consulta }}{% endif %}">Ver detalle</a></td>
+              </tr>
+            {% empty %}
+              <tr><td class="vacio" colspan="7">No hay solicitudes de Odoo para estos filtros.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pagina.paginator.num_pages > 1 %}
+        <div class="box-footer acciones paginacion">
+          {% if pagina.has_previous %}<a class="btn btn-default btn-sm" href="?{% if filtros %}{{ filtros }}&amp;{% endif %}pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+          <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+          {% if pagina.has_next %}<a class="btn btn-default btn-sm" href="?{% if filtros %}{{ filtros }}&amp;{% endif %}pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
 </section>
 {% endblock %}

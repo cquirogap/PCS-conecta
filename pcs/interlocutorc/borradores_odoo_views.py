@@ -10,7 +10,7 @@ import requests
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator, InvalidPage
 from django.db import transaction
-from django.db.models import Max, Q
+from django.db.models import Case, Count, Max, Q, When
 from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -121,7 +121,8 @@ def seguimiento_odoo(request, pk=None):
     contexto = contexto_menu(request)
     filtros = request.GET.copy()
     filtros.pop('pagina', None)
-    contexto.update(filtros=filtros.urlencode(), estados=sorted(ESTADOS_UI.items()))
+    contexto.update(filtros=filtros.urlencode(), consulta=request.GET.urlencode(),
+                    estados=[(codigo, ESTADOS_UI[codigo]) for codigo in ESTADOS])
     if pk:
         fila = get_object_or_404(filas, pk=pk)
         payload = json.loads(fila.solicitud)
@@ -196,9 +197,19 @@ def lote_manual_sap(request, lote=None):
         contexto.update(lote=lote, filas=[(f, ESTADOS_UI[f.estado], contrato_solicitud(f)) for f in filas],
                         confirmar=any(f.estado == 'revision' for f in filas),
                         activa=any(f.estado in ESTADOS[:4] for f in filas))
-    else:
-        contexto['lotes_recientes'] = lotes.order_by().values('lote').annotate(
-            fecha=Max('creado')).order_by('-fecha').values_list('lote', 'fecha')[:20]
+    elif request.method == 'GET' and request.GET.get('vista') == 'seguimiento':
+        lotes = lotes.order_by().values('lote').annotate(
+            fecha=Max('creado'),
+            archivos=Count('pk'),
+            en_cola=Count(Case(When(estado__in=ESTADOS[:4], then=1))),
+            creados=Count(Case(When(estado__in=('creado', 'impuestos'), then=1))),
+        ).order_by('-fecha', '-lote')
+        paginador = Paginator(lotes, 20)
+        try:
+            pagina = paginador.page(request.GET.get('pagina', 1))
+        except InvalidPage:
+            pagina = paginador.page(1)
+        contexto.update(seguimiento=True, pagina=pagina)
     return render(request, 'borradores_lote_qa.html', contexto)
 
 
