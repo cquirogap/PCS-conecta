@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
+import time
 
 import requests
 from requests.compat import urlparse
@@ -81,12 +82,23 @@ def sesion_qa():
 
 def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_crear=None):
     def solicitar(metodo, recurso, **kwargs):
-        return sesion.request(metodo, base + '/' + recurso, timeout=(5, 25),
-                              allow_redirects=False, **kwargs)
+        inicio = time.time()
+        estado = None
+        try:
+            respuesta = sesion.request(metodo, base + '/' + recurso, timeout=(5, 25),
+                                        allow_redirects=False, **kwargs)
+            estado = respuesta.status_code
+            return respuesta
+        finally:
+            if 'metricas' in options:
+                options['metricas'].append({'metodo': metodo, 'recurso': recurso,
+                    'http': estado, 'duracion_ms': int((time.time() - inicio) * 1000)})
 
     def leer(recurso, params=None):
         respuesta = solicitar('GET', recurso, params=params)
         if respuesta.status_code != 200:
+            if respuesta.status_code in (401, 403):
+                sesion.cookies.clear()
             raise LecturaSAP('No fue posible consultar {} en SAP (HTTP {}).'.format(
                 recurso, respuesta.status_code))
         try:
@@ -97,10 +109,12 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
             raise LecturaSAP('SAP devolvió una respuesta de lectura inesperada.')
         return resultado
 
-    auth = solicitar('POST', 'Login', json={
-        'CompanyDB': sociedad, 'UserName': usuario, 'Password': clave})
-    if auth.status_code != 200 or not sesion.cookies.get('B1SESSION'):
-        raise LecturaSAP('Falló el inicio de sesión en SAP Calidad.')
+    reutilizar = options.get('reutilizar_sesion', False)
+    if not (reutilizar and sesion.cookies.get('B1SESSION')):
+        auth = solicitar('POST', 'Login', json={
+            'CompanyDB': sociedad, 'UserName': usuario, 'Password': clave})
+        if auth.status_code != 200 or not sesion.cookies.get('B1SESSION'):
+            raise LecturaSAP('Falló el inicio de sesión en SAP Calidad.')
     try:
         automatico = 'entrada' not in options
         if 'preparado' in options:
@@ -166,10 +180,11 @@ def procesar(sesion, base, sociedad, usuario, clave, factura, options, antes_de_
         return confirmar(factura, resultado, documento, options,
                          conservar_respuesta='preparado' in options)
     finally:
-        try:
-            solicitar('POST', 'Logout')
-        except requests.RequestException:
-            pass
+        if not reutilizar:
+            try:
+                solicitar('POST', 'Logout')
+            except requests.RequestException:
+                pass
 
 
 def confirmar(factura, resultado, documento, options, conservar_respuesta=False):

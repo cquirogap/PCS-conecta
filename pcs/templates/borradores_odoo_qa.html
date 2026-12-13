@@ -15,7 +15,10 @@
       <details><summary>Respuesta de SAP</summary><pre>{{ respuesta }}</pre></details>
       <details><summary>Historial de intentos</summary>
       <table class="table"><thead><tr><th>Fecha</th><th>Origen</th><th>Etapa</th><th>Resultado</th><th>Detalle</th></tr></thead>
-      <tbody>{% for intento in resultado.intentos %}<tr><td>{{ intento.fecha }}</td><td>{{ intento.origen }}</td><td>{{ intento.etapa }}</td><td>{{ intento.resultado }}</td><td>{{ intento.detalle }}</td></tr>{% endfor %}</tbody></table>
+      <tbody>{% for intento in resultado.intentos %}<tr><td>{{ intento.fecha }}</td><td>{{ intento.origen }}</td><td>{{ intento.etapa }}</td><td>{{ intento.resultado }}</td><td>{{ intento.detalle }}{% if intento.llamadas_sap %}
+        <details><summary>{{ intento.llamadas_sap|length }} llamadas SAP</summary>
+        <ul>{% for llamada in intento.llamadas_sap %}<li>{{ llamada.metodo }} {{ llamada.recurso }} · {{ llamada.http|default:"Sin respuesta" }} · {{ llamada.duracion_ms }} ms</li>{% endfor %}</ul>
+        </details>{% endif %}</td></tr>{% endfor %}</tbody></table>
       </details>
     </div>
   </div>

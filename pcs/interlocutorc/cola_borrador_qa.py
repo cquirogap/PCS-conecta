@@ -208,7 +208,7 @@ def pausar(puerta):
         puerta.save(update_fields=['proximo'])
 
 
-def procesar_turno(manual=False, objetivo=None):
+def procesar_turno(manual=False, objetivo=None, sesion=None):
     conexion = configuracion_qa()
     with turno_sap() as libre:
         puerta, _ = ConexionBorradorQA.objects.get_or_create(sociedad=conexion[1])
@@ -229,15 +229,15 @@ def procesar_turno(manual=False, objetivo=None):
         # Un corte del proceso después de reservar obliga a conciliar.
         fila = pendientes.filter(Q(estado='enviado') | Q(proximo__lte=ahora, estado='conciliar')).order_by('pk').first()
         if fila:
-            tramitar(fila, conexion, puerta, conciliando=True)
+            tramitar(fila, conexion, puerta, conciliando=True, sesion=sesion)
         else:
             fila = pendientes.filter(proximo__lte=ahora, estado__in=('pendiente', 'verificando')).order_by('pk').first()
             if fila:
-                tramitar(fila, conexion, puerta)
-        return conexion_estado(puerta)
+                tramitar(fila, conexion, puerta, sesion=sesion)
+        return dict(conexion_estado(puerta), procesada=bool(fila))
 
 
-def tramitar(fila, conexion, puerta, conciliando=False, manual=False):
+def tramitar(fila, conexion, puerta, conciliando=False, manual=False, sesion=None):
     origen = 'manual' if manual else 'automatico'
     carga = json.loads(fila.solicitud)
     doc = json.loads(fila.enviado) if conciliando else carga['documento']
@@ -271,12 +271,21 @@ def tramitar(fila, conexion, puerta, conciliando=False, manual=False):
             evento(fila, 'creacion', 'enviado')
             fila.save()
 
+    metricas = []
+
+    def solicitar_borrador(sesion_activa):
+        return procesar(sesion_activa, *(conexion + (
+            factura, {'preparado': doc, 'tipo': tipo, 'crear': not conciliando,
+                      'correlacion': correlacion, 'reconciliar': conciliando,
+                      'reutilizar_sesion': sesion is not None, 'metricas': metricas})),
+            **{'antes_de_crear': antes})
+
     try:
-        with sesion_qa() as sesion:
-            resultado = procesar(sesion, *(conexion + (
-                factura, {'preparado': doc, 'tipo': tipo, 'crear': not conciliando,
-                          'correlacion': correlacion, 'reconciliar': conciliando})),
-                **{'antes_de_crear': antes})
+        if sesion is not None:
+            resultado = solicitar_borrador(sesion)
+        else:
+            with sesion_qa() as sesion_individual:
+                resultado = solicitar_borrador(sesion_individual)
     except DocumentoExistente as e:
         finalizar(fila, 'existente', dict(e.documento, recurso=e.recurso,
                   codigo='SAP_DOCUMENTO_EXISTENTE', mensaje=force_text(e.args[0])),
@@ -325,6 +334,13 @@ def tramitar(fila, conexion, puerta, conciliando=False, manual=False):
                           'conciliacion' if conciliando else 'creacion', origen)
         else:
             diferir_conciliacion(fila, 'SAP aún no muestra un borrador con esta referencia.', origen, realizada=True)
+
+    finally:
+        if metricas:
+            historial = json.loads(fila.intentos)
+            historial[-1]['llamadas_sap'] = metricas
+            fila.intentos = json_datos(historial)
+            fila.save(update_fields=['intentos'])
 
 
 def diferir_conciliacion(fila, mensaje, origen='automatico', realizada=False):
